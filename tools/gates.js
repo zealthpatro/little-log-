@@ -795,9 +795,13 @@ const EMU_GATES = [
   { name: 'who-may-see-emu', self: ['node', 'test/who-may-see-emulator.test.js', '--part=1'] }, // who may see her pregnancy and each part of her health is what she tapped last, on any of her phones, and what she closed stays closed (real client, real rules)
   { name: 'who-may-see-emu2', self: ['node', 'test/who-may-see-emulator.test.js', '--part=2'] },
   { name: 'who-may-see-emu3', self: ['node', 'test/who-may-see-emulator.test.js', '--part=3'] },
+  { name: 'who-may-see-emu4', self: ['node', 'test/who-may-see-emulator.test.js', '--part=4'] }, // she starts a new one, by any door, on any of her phones: it is made whole, and nothing she has is written over (parts 4 and 5)
+  { name: 'who-may-see-emu5', self: ['node', 'test/who-may-see-emulator.test.js', '--part=5'] },
   { name: 'who-may-see-mut', self: ['node', 'test/who-may-see-emulator.test.js', '--self-test', '--part=1'], mut: mutOf('test/who-may-see-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'who-may-see-mut2', self: ['node', 'test/who-may-see-emulator.test.js', '--self-test', '--part=2'], mut: mutOf('test/who-may-see-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'who-may-see-mut3', self: ['node', 'test/who-may-see-emulator.test.js', '--self-test', '--part=3'], mut: mutOf('test/who-may-see-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'who-may-see-mut4', self: ['node', 'test/who-may-see-emulator.test.js', '--self-test', '--part=4'], mut: mutOf('test/who-may-see-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'who-may-see-mut5', self: ['node', 'test/who-may-see-emulator.test.js', '--self-test', '--part=5'], mut: mutOf('test/who-may-see-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'children-list-emu', self: ['node', 'test/children-list-emulator.test.js'] }, // two phones open: a change to the children list stays, with and without signal, and no phone sends the list by itself; every child keeps its bear (real client, real rules)
   { name: 'children-list-mut', self: ['node', 'test/children-list-emulator.test.js', '--self-test'], mut: mutOf('test/children-list-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'saves-ask-first-emu', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=1/5'] }, // two phones change the same part of the family's record: both changes stay, with and without signal, with a second tab, and when the page dies (real client, real rules)

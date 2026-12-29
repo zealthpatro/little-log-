@@ -24,16 +24,28 @@
  *         on it does not hold it or show it, not for a moment, nor when its listener is refused and listens again.
  *   BACK  a closed one that another phone puts on the server again, whole, is on phone A's screen again.
  *   NEXT  the last one's end is heard while a new one is on the screen and has not gone out: the new one stays, and goes out.
+ *   EARLY LATE   the same, with entries of the last one still waiting here, in three orders, and with a phone that is slow to take
+ *         in its own save: every record of the new one is made, for nobody else to see, with only its own entries.
+ *   ONCE CUT SHUT   she starts one, and logs again, or Cubby is closed, or she closes it, before the start was answered: each
+ *         record is made once, and a closed one is gone everywhere.
+ *   HALF  its journey is on the server and none of her health is: this phone has heard so, and what she logs next makes each part;
+ *         or it still holds them, and makes none again.
+ *   DOOR  another member's pregnancy is on her screen and she starts one, by the app's own buttons: with one of hers still going
+ *         hers comes up and nothing is started; with one that was closed, or is over, the new one starts with nothing of it, and
+ *         one that is over is kept, whole; and while the server cannot be heard nothing is started and nothing comes up.
+ *   TAB   the same in a second tab, which only ever hears through the first.
+ *   MOOD  her own notes go on into the next one, for nobody else to see.
  *   START she starts one without a signal and tells him; Cubby is closed and opened again before it went out: it stays, every
  *         record is made, and the list is the one she chose.
- *   MOVE  an old family's copy, with the journey on the server and one section still to be moved: the journey keeps its list.
+ *   MOVE  an old family's copy, with the journey on the server and one section still to be moved: the journey keeps its list, and
+ *         what another phone wrote in that section meanwhile stays.
  *   AGAIN a start the server refused goes out whole with her next entry.
  *
  *   node test/who-may-see-emulator.test.js [--self-test]     SEEN_ONLY=OFF,DAY for some rows; SEEN_STORE=<file> serves that store
  *   --self-test adds two broken copies, made where the app hands a write to Firestore, so they fit any version of the app:
  *   an entry carries the list this phone knows (OFF, ON), and an entry makes the record when it is not there (END). Then
  *   the app's own lines, broken one at a time: see OWN.   SEEN_COPIES=2,5 for some of those
- *   --part=1 to 3: the rows named in PARTS, or with --self-test the copies those rows are for. Neither: all of it.
+ *   --part=1 to 5: the rows named in PARTS, or with --self-test the copies those rows are for. Neither: all of it.
  *   SEEN_TIMES=5 runs END with its signal back that many times, in both orders; SEEN_SLOW=6 on phones that much slower.
  */
 'use strict';
@@ -95,10 +107,11 @@ const HERS = ['journey', 'health', 'careteam', 'conditions', 'mood'], SHOWN = HE
 const ONLY = (process.env.SEEN_ONLY || '').split(',').filter(Boolean), MINE = process.env.SEEN_STORE && fs.readFileSync(process.env.SEEN_STORE, 'utf8');
 
 // The app's own lines, broken one at a time, and the rows each must turn red.
-const PARTS = { 1: ['OFF', 'ON', 'END', 'DAY'], 2: ['COLD1', 'COLD2', 'ADD', 'TAP', 'LINE1', 'LINE2', 'BACK'], 3: ['NEW', 'GONE', 'HELD', 'NEXT1', 'NEXT2', 'START', 'MOVE', 'AGAIN'] };
+const PARTS = { 1: ['OFF', 'ON', 'END', 'DAY'], 2: ['COLD1', 'COLD2', 'ADD', 'TAP', 'LINE1', 'LINE2', 'BACK'], 3: ['NEW', 'GONE', 'HELD', 'NEXT1', 'NEXT2', 'ONCE', 'CUT', 'SHUT1', 'SHUT2', 'START', 'MOVE', 'MOVE2', 'AGAIN'],
+  4: ['EARLY1', 'EARLY2', 'EARLY3', 'LATE1', 'LATE2', 'HALF1', 'HALF2', 'MOOD1'], 5: ['DOOR1', 'DOOR2', 'DOOR3', 'DOOR4', 'DOOR5', 'DOOR6', 'DOOR7', 'TAB1', 'TAB2', 'TAB3'] };
 const PART = PARTS[(process.argv.find((a) => a.startsWith('--part=')) || '').slice(7)] || null;
 const OWN = [
-  ['every entry is taken for a start', ['OFF'], [['    return !!hers.owed[part];', '    return true;']]],
+  ['every entry is taken for a start', ['OFF'], [['    return !!hers.owed[part] && hers.owed[part] !== 2;', '    return true;']]],
   // COLD1 alone: this copy sends a whole record, which this phone then shows as there, so it never hears the "gone" that COLD2 is about.
   ['a page that opens takes its first entry for a start', ['COLD1'], [['      else hers = { ref: hhRef, p: p, here: false, owed: {} };', '      else hers = { ref: null, p: null, here: false, owed: {} };']]],
   ['an entry still waiting keeps a closed one on the screen', ['COLD2'], [['(pregBack || closed) && ', 'pregBack && ']]],
@@ -106,7 +119,7 @@ const OWN = [
   ['a save still on its way brings a closed one back', ['LINE1'], [["samePreg(pregEnded, (doc.data() || {}).data) === 'same';", "false;"]]],
   ['a listener that starts again has forgotten that it is closed', ['LINE2'], [['        pregBack = false; // the server shows her journey again', '        pregBack = false; pregEnded = null; // the server shows her journey again']]],
   ['a closed one is never taken in again, whoever brings it back', ['BACK'], [['doc.exists && !servers && samePreg(', 'doc.exists && samePreg(']]],
-  ['the last one\'s end closes the new one too', ['NEXT2'], [['(pregBack || closed) && !justBegun(state.pregnancy)) {', '(pregBack || closed)) {']]],
+  ['the last one\'s end closes the new one too', ['NEXT2'], [["(pregBack || closed) && !justBegun(state.pregnancy, 'journey')) {", '(pregBack || closed)) {']]],
   ['what is opened again is not known as hers', ['START'], [['      else hers = { ref: hhRef, p: p, here: false, owed: {} };', '      else { hers = { ref: null, p: null, here: false, owed: {} }; pregSharedFor = null; }']]],
   ['a move makes the journey again, for everybody', ['MOVE'], [['      if (journeyOwed) pregShared = ', '      if (true) pregShared = '], ['      if (journeyOwed) { pregSharedFor = p; hers', '      if (true) { pregSharedFor = p; hers']]],
   ['a refused entry is sent again as a whole record', ['END'], [['else if (had) writes.push(base.doc(cat).update({ data: data, updatedAt: window.LL.serverTimestamp() }));',
@@ -115,11 +128,31 @@ const OWN = [
   ['her tap goes before what she has just logged', ['TAP'], [['    syncPregJourney(u.uid); syncMaternal(u.uid); // what she has logged', '    // what she has logged'], ['    if (!start) syncPregJourney(u.uid);', '    if (false) syncPregJourney(u.uid);']]],
   ['the first entry of a part is written whole', ['NEW'], [['doc, { mergeFields: fields });', 'Object.assign({ data: {}, sharedWith: [] }, doc));']]],
   ['the first entry of a part does not ask for her journey', ['GONE'], [["    step.update(hhRef.collection('pregnancy').doc(uidNow), { updatedAt: at });\n", '']]],
-  ['a refused start is not owed again', ['AGAIN'], [['{ h.owed[part] = 1; throw e; }', '{ throw e; }']]],
+  ['a refused start is not owed again', ['AGAIN'], [['{ h.owed[part] = how; throw e; }', '{ throw e; }']]],
+  ['a part counts as made once it is sent', ['LATE1', 'LATE2'], [['h.owed[part] = how === 1 ? 2 : 0;', 'h.owed[part] = 0;']]],
+  ['what is heard of a part still to be made is taken in, until her health was read', ['EARLY1'], [['if (!its && justBegun(', 'if (!its && matLoaded && justBegun(']]],
+  ['what is heard of a journey still to be made is taken in', ['LATE1'], [["    if (owner === me && one === 'other' && justBegun(state.pregnancy, 'journey')) return;", '']]],
+  ['a part that was moved here is taken for a start', ['MOVE2'], [["hers.owed[c] = 'moved';", 'hers.owed[c] = 1;']]],
+  ['a start writes to her own notes', ['EARLY2'], [["      if (cat === 'mood') return; // never shared; and", '      // and']]],
+  ['her own notes stay behind', ['MOOD1'], [["first && doc.id === 'mood'", 'false']]],
+  ['her own notes stay behind, in a second tab', ['TAB1'], [["cats[i] === 'mood'", 'false']]],
+  ['notes go on from whatever is on the screen', ['DOOR1'], [['const keepMood=(prev&&pregHealthIsOwner()&&', 'const keepMood=(prev&&']]],
+  ['the same, when they are trying', ['DOOR5'], [['const _priorMood=(state.pregnancy&&pregHealthIsOwner()&&', 'const _priorMood=(state.pregnancy&&']]],
+  ['the door does not look for hers', ['DOOR2', 'TAB2'], [['const may=!(window.LL&&window.LL.pregMayStart)||window.LL.pregMayStart();', 'const may=true;']]],
+  ['the door does not wait to hear', ['DOOR3'], [['if(may&&pregHealthReady()) return true;', 'if(pregHealthReady()) return true;']]],
+  ['the door takes what the phone last held for an answer', ['DOOR3'], [[' || (it.live && it.doc.metadata.fromCache)', '']]],
+  ['the same, on a phone that has heard nothing yet', ['DOOR6'], [['    if (pregAnsweredFor !== hhRef) return false;\n    if (!it.doc.exists)', '    if (!it.doc.exists)']]],
+  ['the same, in a second tab', ['TAB3'], [['if (navigator.onLine === false || (it.live', 'if ((it.live']]],
+  ['his page is not let go of first', ['DOOR2'], [['    clearPregJourneyState(); pregOwner = u.uid;', '    pregOwner = u.uid;']]],
+  ['hers, brought up by the door, is not known as hers', ['DOOR2'], [['clearPregJourneyState(); pregOwner = u.uid;', 'clearPregJourneyState();']]],
+  ['the door does not show hers', ['DOOR2'], [['{ viewingPreg=true; closeSheet(); render(); return false; }', 'return false;']]],
+  ['the door shows hers when it is over', ['DOOR4'], [["may==='hers'&&!state.pregnancy.bornBabyId", "may==='hers'"]]],
+  ['a care team that was never made cannot be added to', ['HALF1'], [['(state.pregnancy.careTeam=state.pregnancy.careTeam||[]).push(', 'state.pregnancy.careTeam.push(']]],
+  ['health that is gone is made again from what this phone holds', ['HALF2'], [['        if (first) { matLoaded = true; ensureMaternalListeners._retryMs = 0; }', '        if (first) { matLoaded = true; ensureMaternalListeners._retryMs = 0; Object.keys(knownMat).forEach(function (c) { if (!(c in healthHeld)) delete knownMat[c]; }); }']]],
 ];
-const STORE = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8');
+const STORE = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8'), INDEX = fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8');
 const TIMES = Number(process.env.SEEN_TIMES) || 0, SLOW = Number(process.env.SEEN_SLOW) || 0;
-let SERVED = MINE || ''; // what the pages get in place of this checkout's store, if anything
+let SERVED = MINE || '', PAGE = ''; // what the pages get in place of this checkout's store, and of its page, if anything
 
 /* The broken copies. Every way the app can hand Firestore a write of one of her records, bent the one way the copy says. Runs
    in the page, before anything is signed in. */
@@ -146,20 +179,31 @@ const bend = (how) => {
   ok('(the static server serves THIS checkout)', !!here);
   const dl = require('../tools/gate_downloads.js'), puppeteer = require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core'));
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, downloadBehavior: dl.downloadBehavior(),
-    args: ['--no-sandbox', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
+    args: ['--no-sandbox', '--disable-features=LocalNetworkAccessChecks', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
 
   const run = async (tag, how, rows, mark) => {
     const want = (r) => (rows || ONLY).length ? (rows || ONLY).includes(r) : true;
     const open = async (F, who, ctx) => {
       const fresh = !ctx; ctx = ctx || await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
-      const P = await ctx.newPage(); P.__down = !!F.down; if (F.down) await P.evaluateOnNewDocument(() => { window.__netDown = true; }); if (F.first) await P.evaluateOnNewDocument(F.first);
+      const P = await ctx.newPage(); P.__down = !!(F.down || F.hush); if (F.down) await P.evaluateOnNewDocument(() => { window.__netDown = true; }); if (F.first) await P.evaluateOnNewDocument(F.first);
       await P.setRequestInterception(true); await P.setBypassServiceWorker(true);
       P.on('request', (rq) => { const u = rq.url();
         if (P.__shut && u.includes(P.__shut)) return rq.abort('internetdisconnected');
         if (P.__down && (u.includes(':' + FS_PORT + '/') || u.includes(':' + AUTH_PORT + '/'))) return rq.abort('internetdisconnected');
+        if (PAGE && /\/app\/(\?|$)/.test(u)) return rq.respond({ status: 200, contentType: 'text/html; charset=utf-8', body: PAGE });
         if (SERVED && /\/app\/store-firebase\.js(\?|$)/.test(u)) return rq.respond({ status: 200, contentType: 'application/javascript', body: SERVED });
         rq.continue(); });
       await P.evaluateOnNewDocument(() => { const d = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine'); Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get() { return window.__netDown ? false : d.get.call(this); } }); });
+      // `__late`: what the server says from now on reaches the page, and is read only once this is 0 again. `__lateW`: the same for its answers to what the page sends.
+      await P.evaluateOnNewDocument(() => { const f = window.fetch, g = ReadableStream.prototype.getReader, its = new WeakMap(); window.__late = 0; window.__lateW = 0; window.__lateHeld = 0;
+        window.fetch = function (i, o) { const p = f.apply(this, arguments), at = /\/(Listen|Write)\/channel/.exec(String((i && i.url) || i)); if (at && ((o && o.method) || 'GET') === 'GET') p.then((r) => { if (r.body) its.set(r.body, at[1] === 'Write' ? '__lateW' : '__late'); }, () => {}); return p; };
+        ReadableStream.prototype.getReader = function () { const r = g.apply(this, arguments); const k = its.get(this); if (k) { const read = r.read.bind(r); r.read = () => read().then(async (v) => { if (window[k] && (k === '__late' || (v.value && /writeResults/.test(new TextDecoder().decode(v.value))))) { if (k === '__late') window.__lateHeld++; while (window[k]) await new Promise((y) => setTimeout(y, 10)); } return v; }); } return r; }; });
+      if (process.env.SEEN_TRACE && who === 'mia') { P.on('console', (m) => { if (m.text().startsWith('TRACE')) console.log('       ' + m.text()); });
+        await P.evaluateOnNewDocument(() => { const t0 = Date.now(), say = (...a) => console.log('TRACE ' + (Date.now() - t0) + ' ' + a.join(' ')); let on = 0; const w = setInterval(() => { const FS = window.firebase && window.firebase.firestore; if (!FS || on) return; on = 1; clearInterval(w);
+          const at = () => new Error().stack.split('\n').slice(3, 8).map((l) => (/at (?:async )?(?:Object\.)?([\w.$]+) .*?:(\d+):\d+\)?$/.exec(l.trim()) || [0, l.trim().slice(-30), '']).slice(1).join(':')).join(' < ');
+          for (const [K, ms, of] of [[FS.DocumentReference, ['set', 'update', 'delete'], null], [FS.WriteBatch, ['set', 'update', 'delete'], 1], [FS.Transaction, ['set', 'update', 'delete'], 1]]) for (const m of ms) { const P = K.prototype, w = P[m]; P[m] = function (...a) { const r = of ? a[0] : this, d = of ? a[1] : a[0]; if (/\/(pregnancy|mhealth)\//.test(r.path) && !/photos/.test(r.path)) say('WRITE ' + m + ' ' + r.path.split('/').slice(-2).join('/').replace(/[A-Za-z0-9]{20,}/g, 'x') + ' day ' + String(((d || {}).data || {}).createdAt || '').slice(-5) + ' keys ' + Object.keys(d || {}).join(',') + ' list ' + JSON.stringify((d || {}).sharedWith || null).length + ' screen ' + String((state.pregnancy || {}).createdAt || '').slice(-5) + ' | ' + at()); const out = w.apply(this, a); if (!of && out && out.then) out.then(() => say('  answered ' + m + ' ' + r.path.split('/').slice(-1)[0].slice(0, 9)), (e) => say('  refused ' + m + ' ' + r.path.split('/').slice(-1)[0].slice(0, 9) + ' ' + e.code)); return out; }; }
+          for (const C of [FS.DocumentReference, FS.Query, FS.CollectionReference]) { const P = C.prototype, o = Object.prototype.hasOwnProperty.call(P, 'onSnapshot') && P.onSnapshot; if (!o) continue; P.onSnapshot = function (...a) { const path = this.path || ''; if (!/\/(pregnancy|mhealth)\//.test(path)) return o.apply(this, a); const i = a.findIndex((x) => typeof x === 'function'), f = a[i], meta = i > 0; a[i] = function (d) { const one = (x) => (x.exists ? 'there ' + String((((x.data() || {}).data) || {}).createdAt || '').slice(-5) + ' list ' + ((x.data() || {}).sharedWith || []).length : 'gone') + (x.metadata.hasPendingWrites ? ' pending' : '');
+              const was = (state.pregnancy || {}).id; const r = f.apply(this, arguments); say(path.split('/').slice(2).join('/').replace(/[A-Za-z0-9]{20,}/g, (u) => u === window.LL.auth.currentUser.uid ? 'her' : 'other') + (meta ? ' (meta)' : ''), d.metadata.fromCache ? 'phone' : 'SERVER', d.docs ? d.docs.map((x) => x.id + ' ' + one(x)).join(', ') || 'none' : one(d), '| screen', was, '->', (state.pregnancy || {}).id, String((state.pregnancy || {}).createdAt || '').slice(-5)); return r; }; return o.apply(this, a); }; } }, 1); }); }
       // Before the app's own store runs, so a phone that is opened again is bent from its first write on.
       if (how) await P.evaluateOnNewDocument((src, how) => { let v; Object.defineProperty(window, 'LL', { configurable: true, get() { return v; }, set(x) { v = x; } });
         const t = setInterval(() => { if (window.__bend || !(window.firebase && window.firebase.firestore && v && v.db)) return; window.__bend = how; clearInterval(t); (0, eval)('(' + src + ')')(how); }, 1); }, bend.toString(), how);
@@ -192,7 +236,7 @@ const bend = (how) => {
     };
     // One thing in every part, by its name.
     const log = (P, id) => P.evaluate((id) => { const p = state.pregnancy, at = Date.now(); ensurePregFields(p);
-      p.bag.push({ id, text: 'Slippers', done: false }); p.bp.push({ id, at, sys: 121, dia: 77 }); p.careTeam.push({ id, name: 'Ada', role: 'Midwife', phone: '0100' });
+      p.bag.push({ id, text: 'Slippers', done: false }); (p.bp = p.bp || []).push({ id, at, sys: 121, dia: 77 }); (p.careTeam = p.careTeam || []).push({ id, name: 'Ada', role: 'Midwife', phone: '0100' });
       const free = PREG_CONDS.map((c) => c.key).filter((k) => !(p.conditions || {})[k]); p.conditions = Object.assign({}, p.conditions, { [free[0]]: true }); window.__conds = Object.assign({}, window.__conds, { [id]: free[0] });
       p.moodLog = (p.moodLog || []).concat([{ id, at, mood: 'ok', note: 'mine' }]); persist(); return free[0]; }, id).then((k) => { conds[id] = k; });
     const conds = {};
@@ -245,6 +289,8 @@ const bend = (how) => {
     const none = (X) => until(async () => !(await X.evaluate(() => !!state.pregnancy)), 10000);
     // A pregnancy with nothing in her health yet: the server has her journey and no record of any other part.
     const bare = async (F) => { const at = Date.now(), lmp = at - 140 * 864e5; return write(F.at('journey'), { ownerUid: F.mia, sharedWith: [], data: { stage: 'expecting', lmp, dueDate: lmp + 280 * 864e5, country: 'uk', createdAt: at - 864e5, appts: [], bag: [], kicks: [], contractions: [], moments: [], precon: [], birthPlan: '' } }); };
+    // The next one, on her screen and not saved yet.
+    const next = (Q) => Q.evaluate(() => { const at = Date.now(); state.pregnancy = { id: 'next', ownerUid: window.LL.auth.currentUser.uid, stage: 'expecting', lmp: at - 60 * 864e5, dueDate: at + 220 * 864e5, createdAt: at, appts: [], bag: [], kicks: [], contractions: [], moments: [], precon: [], birthPlan: '', careTeam: [], symptoms: [], weights: [], bp: [], conditions: {}, glucose: [], urine: [], supplements: [], supplementLog: [], nausea: [], moodLog: [], bornBabyId: null }; });
     const bye = async (...X) => { for (const P of X) await P.browserContext().close(); };
 
     let n = 0;
@@ -375,14 +421,127 @@ const bend = (how) => {
       const no = await together(HERS.map((c) => [F.at(c), kept[c]])); ok('(BACK: it is there again, all of it)', !no && (await there(F)).length === HERS.length, no); const held = !!(await until(() => A.evaluate((b) => (state.pregnancy || {}).createdAt === b, born), 15000)); ok(say + 'phone A holds it again', held); if (!held) return bye(A, B, D);
       await ready(A); await sleep(1500); await log(A, 'then'); ok(say + 'and what she logs there arrives, in every part', !!(await until(async () => (await has(F, 'then')).length === HERS.length, 15000)), { there: await has(F, 'then'), mood: ((await read(F.at('mood'))) || {}).data, here: await A.evaluate(() => state.pregnancy.moodLog) }); ok(say + 'and stays on her screen', await A.evaluate(() => (state.pregnancy.bag || []).some((x) => x.id === 'then'))); await bye(A, B, D);
     }
-    for (const waits of [true, false]) if (want(waits ? 'NEXT1' : 'NEXT2')) { // with an entry of the last one still waiting here, and with none
-      const R = 'NEXT' + (waits ? 1 : 2), say = R + ' the last one was closed on phone B' + (waits ? ', an entry of it still waiting here: ' : ': '); console.log('\n' + R + '. ' + say); const F = await family(R), { A, B, D } = await three(R, F, true), ctx = A.browserContext();
+    for (const [n, waits] of [].concat(...Array(TIMES || 1).fill([true, false])).entries()) if (want(waits ? 'NEXT1' : 'NEXT2')) { // with an entry of the last one still waiting here, and with none
+      const R = 'NEXT' + (waits ? 1 : 2), say = R + ' the last one was closed on phone B' + (waits ? ', an entry of it still waiting here: ' : ': '); console.log('\n' + R + '. ' + say); const F = await family(R + (n > 1 ? 'n' + n : '')), { A, B, D } = await three(R, F, true), ctx = A.browserContext();
       await down(A, true); await sleep(400); if (waits) await A.evaluate(() => { state.pregnancy.bag.push({ id: 'wait', text: 'Socks', done: false }); persist(); }); await sleep(1500); await A.close(); F.down = true; const Q = await open(F, 'mia', ctx); F.down = false;
       ok('(' + R + ': the last one is on her screen, from what the phone holds)', !!(await until(() => Q.evaluate(() => !!state.pregnancy), 15000)));
       await B.evaluate(() => { endPregnancy(false); }); ok('(' + R + ': it is closed)', !!(await until(async () => !(await there(F)).length, 20000)), await there(F));
-      await Q.evaluate(() => { const at = Date.now(); state.pregnancy = { id: 'next', ownerUid: window.LL.auth.currentUser.uid, stage: 'expecting', lmp: at - 60 * 864e5, dueDate: at + 220 * 864e5, createdAt: at, appts: [], bag: [], kicks: [], contractions: [], moments: [], precon: [], birthPlan: '', careTeam: [], symptoms: [], weights: [], bp: [], conditions: {}, glucose: [], urine: [], supplements: [], supplementLog: [], nausea: [], moodLog: [], bornBabyId: null }; });
+      await next(Q);
       await down(Q, false); await sleep(6000); ok(say + 'the new one stays on the screen', await Q.evaluate(() => (state.pregnancy || {}).id === 'next'));
-      await Q.evaluate(() => { persist(); }); ok(say + 'and every record of it is made', !!(await until(async () => (await there(F)).length === HERS.length, 20000)), await there(F)); ok(say + 'for nobody else to see', !(await listed(F)).length && !(await his(F, D)).given.length, await listed(F)); await bye(Q, B, D);
+      await Q.evaluate(() => { persist(); }); ok(say + 'and every record of it is made', !!(await until(async () => (await there(F)).length === HERS.length, 20000)), await there(F)); ok(say + 'for nobody else to see', !(await listed(F)).length && !(await his(F, D)).given.length, await listed(F)); ok(say + 'and nothing of the last one is in it', !(await has(F, 'first')).length, await has(F, 'first')); await bye(Q, B, D);
+    }
+    for (const [R, first] of [['EARLY1', SENDS], ['EARLY2', HEARS]]) if (want(R)) {
+      const say = R + ' the next one is saved before the server has said anything of the last one, ' + first + ': '; console.log('\n' + R + '. ' + say); const F = await family(R), { A, B, D } = await three(R, F, true), ctx = A.browserContext();
+      await down(A, true); await sleep(1500); await A.close(); F.down = true; const Q = await open(F, 'mia', ctx); F.down = false;
+      ok('(' + R + ': the last one is on her screen, from what the phone holds)', !!(await until(() => Q.evaluate(() => !!state.pregnancy && (state.pregnancy.bp || []).length > 0), 15000)));
+      await B.evaluate(() => { endPregnancy(false); }); ok('(' + R + ': it is closed)', !!(await until(async () => !(await there(F)).length, 20000)), await there(F));
+      await next(Q); await Q.evaluate(() => { persist(); }); await sleep(1500);
+      const holds2 = () => Q.evaluate((cats) => ({ lists: cats.map((c) => window.LL.matShared(c).length), old: ['bag', 'bp', 'careTeam', 'moodLog'].map((k) => (state.pregnancy[k] || []).length), answered: pregHealthReady() }), SHOWN.slice(1));
+      console.log('     without a signal: ' + JSON.stringify(await holds2()));
+      Q.__shut = first === HEARS ? '/Write/channel' : '/Listen/channel'; await Q.evaluate(() => { window.__sent = 0; window.LL.db.waitForPendingWrites().then(() => { window.__sent = 1; }); }); await down(Q, false);
+      if (first === SENDS) ok('(' + R + ': all it had to send has its answer, and nothing was heard)', !!(await until(() => Q.evaluate(() => window.__sent), 20000)) && !(await Q.evaluate(() => pregHealthReady())));
+      else ok('(' + R + ': it has heard, and nothing was sent)', !!(await until(() => Q.evaluate(() => pregHealthReady()), 20000)) && !(await Q.evaluate(() => window.__sent)));
+      await sleep(1500); console.log('     then: ' + JSON.stringify(await holds2())); Q.__shut = ''; await Q.evaluate(() => window.dispatchEvent(new Event('online')));
+      ok(say + 'every record of it is made', !!(await until(async () => (await there(F)).length === HERS.length, 25000)), await there(F)); await sleep(2500); console.log('     at last: ' + JSON.stringify(await holds2()));
+      ok(say + 'for nobody else to see', !(await listed(F)).length && !(await his(F, D)).given.length, await listed(F)); ok(say + 'and nothing of the last one is in it', !(await has(F, 'first')).length, await has(F, 'first'));
+      ok(say + 'nor on her screen', await Q.evaluate(() => state.pregnancy.id === 'next' && !['bag', 'bp', 'careTeam', 'moodLog'].some((k) => (state.pregnancy[k] || []).some((x) => x.id === 'first'))), await holds2()); await bye(Q, B, D);
+    }
+    if (want('EARLY3')) {
+      const R = 'EARLY3', say = R + ' the next one is saved, and only then does the phone hear what the server had said of the last one: '; console.log('\n' + R + '. ' + say); const F = await family(R), { A, B, D } = await three(R, F, true), ctx = A.browserContext();
+      await down(A, true); await sleep(1500); await A.close(); F.down = true; F.first = () => { window.__lost = 0; setInterval(() => { if (window.__next && (typeof state === 'undefined' || !state.pregnancy || state.pregnancy.createdAt !== window.__next)) window.__lost++; }, 5); }; const Q = await open(F, 'mia', ctx); F.down = false; F.first = null;
+      ok('(' + R + ': the last one is on her screen, from what the phone holds)', !!(await until(() => Q.evaluate(() => !!state.pregnancy && (state.pregnancy.bp || []).length > 0), 15000)));
+      await B.evaluate(() => { endPregnancy(false); }); ok('(' + R + ': it is closed)', !!(await until(async () => !(await there(F)).length, 20000)), await there(F));
+      await next(Q); await Q.evaluate(() => { window.__next = state.pregnancy.createdAt; window.__late = 1; }); await down(Q, false);
+      ok('(' + R + ': the server has spoken, and it waits)', !!(await until(() => Q.evaluate(() => window.__lateHeld), 20000))); await sleep(2500);
+      await Q.evaluate(() => { persist(); }); ok('(' + R + ': its journey is made)', !!(await until(async () => (await there(F)).includes('journey'), 20000)), await there(F)); await sleep(1500); ok('(' + R + ': and nothing was heard yet)', !(await Q.evaluate(() => pregHealthReady())));
+      await Q.evaluate(() => { window.__late = 0; });
+      ok(say + 'every record of it is made', !!(await until(async () => (await there(F)).length === HERS.length, 25000)), await there(F)); await sleep(3000);
+      ok(say + 'it never left her screen', await Q.evaluate(() => !!state.pregnancy && state.pregnancy.id === 'next' && window.__lost === 0), await Q.evaluate(() => ({ missing: window.__lost, now: state.pregnancy && [state.pregnancy.id, state.pregnancy.createdAt === window.__next] })));
+      ok(say + 'for nobody else to see', !(await listed(F)).length && !(await his(F, D)).given.length, await listed(F)); ok(say + 'and nothing of the last one is in it', !(await has(F, 'first')).length, await has(F, 'first'));
+      await B.browserContext().close(); const B2 = await open(F, 'mia'); ok('(' + R + ': she sees it on her other phone)', !!(await ready(B2)) && !!(await until(() => B2.evaluate(() => !!state.pregnancy), 15000)));
+      await B2.evaluate(() => { endPregnancy(false); }); ok(say + 'closed on the other phone, it leaves this one', !!(await none(Q))); await bye(Q, B2, D);
+    }
+    // A second tab whose listener on her own health only ever speaks from what the phone holds: the first tab hears for both.
+    const CACHED = () => { window.__cached = 0; const t = setInterval(() => { const FS = window.firebase && window.firebase.firestore; if (!FS) return; clearInterval(t); const P = FS.Query.prototype, on = P.onSnapshot;
+      P.onSnapshot = function (...a) { if (!/\/mhealth\/[^/]+\/cat$/.test(this.path || '')) return on.apply(this, a); const i = a.findIndex((x) => typeof x === 'function'), f = a[i];
+        a[i] = (s) => { window.__cached++; f(new Proxy(s, { get: (o, k) => k === 'metadata' ? { fromCache: true, hasPendingWrites: o.metadata.hasPendingWrites } : typeof o[k] === 'function' ? o[k].bind(o) : o[k] })); }; return on.apply(this, a); }; }, 1); };
+    // His page is the one on her screen: he has been carrying too, theirs is born, and he has told her. She starts one by the buttons.
+    const DOORS = { DOOR1: 'her last one was closed on her other phone', DOOR2: 'one of hers is still going', DOOR3: 'hers was lost, and this phone has not heard', DOOR4: 'hers ended in a birth', MOOD1: 'hers was closed, and her own notes are still there' };
+    for (const [R, K, more] of [...Object.keys(DOORS).map((k) => [k, k, '']), ['DOOR5', 'DOOR1', 'to say they are trying'], ['DOOR6', 'DOOR3', 'with nothing heard since it was opened'], ['DOOR7', 'DOOR1', 'without a signal'], ['TAB1', 'MOOD1', 'in a second tab'], ['TAB2', 'DOOR2', 'in a second tab'], ['TAB3', 'DOOR3', 'in a second tab']]) if (want(R)) {
+      const plan = R === 'DOOR5', tab2 = R.startsWith('TAB'), hush = R === 'DOOR6', say = R + ' she starts one from his page, ' + (more && more + ', ') + DOORS[K] + ': '; console.log('\n' + R + '. ' + say); const F = await family(R), { A: A0, B, D } = await three(R, F, true), at = Date.now();
+      if (K === 'DOOR4') { await B.evaluate(() => { const p = state.pregnancy; p.birthAt = Date.now() - 30 * 864e5; p.bornBabyId = 'hers'; persist(); }); ok('(' + R + ': hers is born)', !!(await until(async () => ((await read(F.at('journey'))).data || {}).bornBabyId === 'hers', 15000))); }
+      const his = (plan) => write(`households/${F.HH}/pregnancy/${F.dan}`, { ownerUid: F.dan, sharedWith: [F.mia], data: { stage: 'expecting', lmp: at - 290 * 864e5, dueDate: at - 10 * 864e5, birthAt: at - 9 * 864e5, bornBabyId: 'b1', country: 'uk', createdAt: at - 200 * 864e5, appts: [], bag: [], kicks: [], contractions: [], moments: [], precon: [], birthPlan: plan } });
+      await his(''); let A = await reopen(F, A0, 'mia'); const A1 = A; if (tab2) { if (R === 'TAB1') F.first = CACHED; A = await open(F, 'mia', A1.browserContext()); F.first = null; await sleep(5000); } await his('at home'); if (hush) { await sleep(3000); F.hush = true; A = await reopen(F, A, 'mia'); F.hush = false; } ok('(' + R + ': his page is on her screen)', !!(await until(() => A.evaluate((d, plan) => (state.pregnancy || {}).ownerUid === d && state.pregnancy.birthPlan === plan, F.dan, 'at home'), 15000)), await A.evaluate(() => [(state.pregnancy || {}).ownerUid, (state.pregnancy || {}).createdAt]));
+      const close = async (kept) => { await B.evaluate((kept) => { endPregnancy(kept); }, kept); ok('(' + R + ': hers is closed)', !!(await until(async () => !(await there(F)).length, 25000)), await there(F)); };
+      if (K === 'DOOR1' || K === 'MOOD1') { await close(false); await sleep(2000); } if (R === 'DOOR7') { await down(A, true); await sleep(400); }
+      if (K === 'MOOD1') { await write(F.at('mood'), { ownerUid: F.mia, category: 'mood', sharedWith: [], data: { moodLog: [{ id: 'first', at, mood: 'ok', note: 'mine' }] } }); await sleep(1000); }
+      if (K === 'DOOR3') { // the connection goes, and the browser doesn't say so
+        await A.evaluate((me) => { window.__hers = 0; setInterval(() => { if ((state.pregnancy || {}).ownerUid === me) window.__hers++; }, 5); }, F.mia); if (tab2) { await down(A1, true); await down(A, true); } else { A.__down = true; await A.evaluate(() => window.dispatchEvent(new Event('offline'))); } await sleep(12000); await close(true); }
+      const before = {}; for (const c of HERS) before[c] = await read(F.at(c));
+      const press = (sel, ms) => until(() => A.evaluate((q) => { const b = document.querySelector(q); if (b) b.click(); return !!b; }, sel), ms || 5000), setup = () => A.evaluate((q) => !!document.querySelector(q), '#sheet.show button[onclick="' + (plan ? 'savePlanning' : 'savePregnancy') + '()"]'), ends = Date.now() + (K === 'DOOR3' ? 8000 : 15000);
+      let opened = false, up = false, taps = 0, stays = null; // a tap that is told to wait is tapped again
+      while (!opened && !up && Date.now() < ends) { taps++; await A.evaluate(() => { try { closeSheet(); } catch (e) {} openAddEntry(); }); if (!(await press('#sheet .prof-card[onclick*="openStartPregnancy"]', 500))) break; await sleep(800); if (stays === null) stays = await A.evaluate(() => !!document.querySelector('#sheet.show')); if (plan) { await A.evaluate(() => openPlanningSetup()); await sleep(400); } opened = await setup(); up = K !== 'DOOR4' && await A.evaluate((me) => (state.pregnancy || {}).ownerUid === me, F.mia); }
+      console.log('     ' + taps + ' taps, ' + (opened ? 'the start opens' : up ? 'hers is up' : 'neither'));
+      let mine = null; if (opened) { if (!plan) await A.evaluate(() => { openExpectingSetup('weeks'); document.getElementById('pgWeeks').value = '8'; }); ok('(' + R + ': she saves it, and tells nobody yet)', !!(await press('#sheet button[onclick="' + (plan ? 'savePlanning' : 'savePregnancy') + '()"]')) && !!(await press('#sheet button[onclick="confirmPregnancyAuditNone()"]')));
+        mine = await A.evaluate(() => ({ at: state.pregnancy.createdAt, her: state.pregnancy.ownerUid })); ok('(' + R + ': it is hers)', mine.her === F.mia, mine); if (R === 'DOOR7') { await sleep(1500); ok('(DOOR7: nothing of it has gone out)', !(await there(F)).length, await there(F)); await down(A, false); } }
+      if (K === 'DOOR2') { await sleep(6000); const now = {}; for (const c of HERS) now[c] = await read(F.at(c));
+        ok(say + 'nothing is started, and hers is whole on the server', !opened && same(before, now), HERS.filter((c) => !same(before[c], now[c]))); ok(say + 'her own page is on the screen', await A.evaluate((b) => state.pregnancy.createdAt === b && viewingPreg === true && !document.querySelector('#sheet.show'), before.journey.data.createdAt), await A.evaluate(() => [(state.pregnancy || {}).createdAt, viewingPreg]));
+        ok(say + 'with her readings, and nothing of his', !!(await until(() => A.evaluate(() => pregHealthReady() && (state.pregnancy.bp || []).some((x) => x.id === 'first') && !state.pregnancy.bornBabyId && !state.pregnancy.birthPlan), 10000)));
+        await close(false); ok(say + 'closed on her other phone, it leaves this one', !!(await until(() => A.evaluate((me) => (state.pregnancy || {}).ownerUid !== me, F.mia), 10000)));
+      } else if (K === 'DOOR3') { ok(say + 'nothing is started while it hears nothing', !opened && !(await there(F)).length, await there(F)); if (tab2) await down(A1, false); await down(A, false); await sleep(8000);
+        ok(say + 'and hers never came up, before or after', (await A.evaluate(() => window.__hers)) === 0 && !(await there(F)).length, [await A.evaluate(() => window.__hers), await there(F)]);
+      } else { ok(say + 'the start opens', opened); if (!opened) { await bye(A, B, D); continue; }
+        ok(say + 'every record of it is made', !!(await until(async () => (await there(F)).length === HERS.length && ((await read(F.at('journey'))).data || {}).createdAt === mine.at, 25000)), await there(F)); await sleep(4000);
+        ok(say + 'for nobody else to see', !(await listed(F)).length, await listed(F)); const old = await has(F, 'first'), on = K === 'DOOR1' ? [] : ['mood']; ok(say + 'nothing of the last one is in it' + (on.length ? ' but her own notes, which go on' : ''), same(old, on), old);
+        ok(say + 'nor on her screen', await A.evaluate((on) => !['bag', 'bp', 'careTeam'].some((k) => (state.pregnancy[k] || []).some((x) => x.id === 'first')) && (state.pregnancy.moodLog || []).some((x) => x.id === 'first') === on, !!on.length)); ok(say + 'it is on her screen', await A.evaluate((b) => (state.pregnancy || {}).createdAt === b, mine.at), await A.evaluate(() => state.pregnancy && [state.pregnancy.createdAt, state.pregnancy.ownerUid]));
+        if (R === 'TAB1') ok('(TAB1: its own listener spoke, and only of what the phone holds)', (await A.evaluate(() => window.__cached)) > 0);
+        if (K === 'DOOR4') { ok(say + 'the sheet stays where it is for her next tap', stays === true); const kept = () => read('users/' + F.mia).then((u) => (u.pregnancyArchive || []).filter((a) => a.bornBabyId === 'hers')); ok(say + 'hers is kept once, with her readings, her care team and her list', !!(await until(async () => { const k = await kept(); return k.length === 1 && ['bp', 'careTeam', 'bag'].every((f) => (k[0][f] || []).some((x) => x.id === 'first')) && Object.keys(k[0].conditions || {}).length > 0; }, 15000)), (await kept()).map((a) => Object.keys(a))); } }
+      await bye(A, B, D);
+    }
+    // Its journey is there and none of her health is. HALF1: this phone has heard so. HALF2: it still holds them, as when she is just closing it on another phone.
+    for (const [R, heard] of [['HALF1', true], ['HALF2', false]]) if (want(R)) {
+      const say = R + ' its journey is there and none of her health is, on a phone that is opened again' + (heard ? ': ' : ', and still holds it: '); console.log('\n' + R + '. ' + say); const F = await family(R), A = await open(F, 'mia'), D = await open(F, 'dan'); ok('(' + R + ': her phone opens, and a start makes each record)', A.__ok && D.__ok && !!(await ready(A)) && await start(F, A));
+      await log(A, 'last'); ok('(' + R + ': what she logs is there)', !!(await until(async () => (await has(F, 'last')).length === HERS.length, 15000)), await has(F, 'last'));
+      const ctx = A.browserContext(), gone = async () => { for (const c of HERS.slice(1)) await fetch(DOCS + F.at(c), { method: 'DELETE', headers: ADMIN }); };
+      const kept = () => A.evaluate(async (hid) => (await window.LL.db.collection('households/' + hid + '/mhealth/' + window.LL.auth.currentUser.uid + '/cat').get({ source: 'cache' })).size, F.HH);
+      if (heard) { await gone(); ok('(' + R + ': this phone has heard it)', !!(await until(async () => (await kept()) === 0, 15000)), await kept()); await A.close(); } else { ok('(' + R + ': this phone holds it)', (await kept()) === 4, await kept()); await A.close(); await gone(); }
+      ok('(' + R + ': only its journey is there)', same(await there(F), ['journey']), await there(F));
+      const Q = await open(F, 'mia', ctx); ok('(' + R + ': it is on her screen)', !!(await ready(Q)) && !!(await until(() => Q.evaluate(() => !!state.pregnancy), 15000))); await sleep(2000);
+      if (heard) { await Q.evaluate(() => { openAddCareTeam(); document.getElementById('ctName').value = 'Bea'; document.querySelector('#sheet button[onclick="addCareTeam()"]').click(); }); ok(say + 'she adds to her care team, by its own button', !!(await until(async () => ((((await read(F.at('careteam'))) || {}).data || {}).careTeam || []).some((x) => x.name === 'Bea'), 15000)), await read(F.at('careteam'))); }
+      await log(Q, 'then'); if (heard) ok(say + 'each is made with what she logs', !!(await until(async () => (await has(F, 'then')).length === HERS.length, 20000)), await has(F, 'then'));
+      else { await sleep(6000); ok(say + 'none of it is made again', same(await there(F), ['journey']), await there(F)); }
+      ok(say + 'for nobody else to see', !(await listed(F)).length && !(await his(F, D)).given.length, await listed(F)); await bye(Q, D);
+    }
+    // A slow phone: a save made here is some time on its way before the phone's own copy shows it.
+    for (const [R, part, which] of [['LATE1', 'its journey', '/pregnancy/'], ['LATE2', 'her health', '/mhealth/']]) if (want(R)) {
+      const say = R + ' the last one was closed on phone B, entries of it still wait here, and ' + part + ' of the new one is slow into the phone: '; console.log('\n' + R + '. ' + say); const F = await family(R), { A, B, D } = await three(R, F, true), ctx = A.browserContext();
+      await down(A, true); await sleep(400); await log(A, 'wait'); await sleep(1500); await A.close(); F.down = true;
+      const slow = (which) => { window.__slow = 0; window.__lost = 0; window.__old = 0; setInterval(() => { if (!window.__next) return; const p = state.pregnancy || {}; if (p.createdAt !== window.__next) window.__lost++; else if (['bag', 'bp', 'careTeam'].some((k) => (p[k] || []).some((x) => x.id === 'first' || x.id === 'wait'))) window.__old++; }, 5); const t = setInterval(() => { const FS = window.firebase && window.firebase.firestore; if (!FS) return; clearInterval(t); const P = FS.DocumentReference.prototype, set = P.set; P.set = function (...a) { if (!window.__next || !this.path.includes(which)) return set.apply(this, a); window.__slow++; return new Promise((y) => setTimeout(y, 4000)).then(() => set.apply(this, a)); }; }, 1); };
+      F.first = `(${slow})(${JSON.stringify(which)})`; const Q = await open(F, 'mia', ctx); F.down = false; F.first = null; ok('(' + R + ': the last one is on her screen, from what the phone holds)', !!(await until(() => Q.evaluate(() => !!state.pregnancy), 15000)));
+      await B.evaluate(() => { endPregnancy(false); }); ok('(' + R + ': it is closed)', !!(await until(async () => !(await there(F)).length, 20000)), await there(F));
+      await next(Q); await Q.evaluate(() => { window.__next = state.pregnancy.createdAt; persist(); }); await sleep(600); await down(Q, false); ok('(' + R + ': the slow save is on its way)', !!(await until(() => Q.evaluate(() => window.__slow), 20000)));
+      ok(say + 'every record of it is made', !!(await until(async () => (await there(F)).length === HERS.length, 30000)), await there(F)); await sleep(3000);
+      ok(say + 'it never left her screen', await Q.evaluate(() => window.__lost === 0 && state.pregnancy.id === 'next'), await Q.evaluate(() => ({ missing: window.__lost, now: state.pregnancy && state.pregnancy.id })));
+      ok(say + 'for nobody else to see', !(await listed(F)).length && !(await his(F, D)).given.length, await listed(F)); const old = (await has(F, 'first')).concat(await has(F, 'wait')).filter((c) => c !== 'mood'); ok(say + 'and nothing of the last one is in it', !old.length, old); ok(say + 'nor on her screen, at any moment', await Q.evaluate(() => window.__old === 0), await Q.evaluate(() => ({ moments: window.__old }))); await bye(Q, B, D);
+    }
+    // She starts one, and its first saves are on their way: without a signal, or on the server with no answer heard yet.
+    for (const [R, what] of [['ONCE', 'and logs twice before it is answered'], ['CUT', 'and Cubby is closed before the answer is heard'], ['SHUT1', 'and closes it before anything is sent'], ['SHUT2', 'and closes it before the answer is heard']]) if (want(R)) {
+      const say = R + ' she starts one, ' + what + ': '; console.log('\n' + R + '. ' + say); const F = await family(R);
+      F.first = () => { window.__puts = []; const t = setInterval(() => { const FS = window.firebase && window.firebase.firestore; if (!FS) return; clearInterval(t); const P = FS.DocumentReference.prototype; for (const m of ['set', 'update']) { const w = P[m]; P[m] = function (...a) { if (/\/(pregnancy|mhealth)\//.test(this.path) && !/photos/.test(this.path)) window.__puts.push(m + ' ' + (this.path.includes('/pregnancy/') ? 'journey' : this.path.split('/').pop())); return w.apply(this, a); }; } }, 1); };
+      const { A, B, D } = await three(R, F, true), ctx = A.browserContext(); F.first = null; await B.evaluate(() => { endPregnancy(false); }); ok('(' + R + ': the last one is closed)', !!(await until(async () => !(await there(F)).length, 25000)) && !!(await none(A)), await there(F)); await sleep(2000);
+      const held = R === 'CUT' || R === 'SHUT2'; await down(A, true); await sleep(400);
+      await A.evaluate(() => { window.__puts = []; try { closeSheet(); } catch (e) {} openExpectingSetup('weeks'); document.getElementById('pgWeeks').value = '8'; document.querySelector('#sheet button[onclick="savePregnancy()"]').click(); });
+      ok('(' + R + ': she tells him, by its own buttons)', !!(await until(() => A.evaluate((d) => { if (!document.querySelector('#sheet button[onclick="confirmPregnancyAudit()"]')) return false; togglePregAudit(d); document.querySelector('#sheet button[onclick="confirmPregnancyAudit()"]').click(); return true; }, F.dan), 5000))); await sleep(2000);
+      ok('(' + R + ': nothing of it has gone out)', !(await there(F)).length, await there(F));
+      if (held) { await A.evaluate(() => { window.__heard = 0; window.LL.db.waitForPendingWrites().then(() => { window.__heard = 1; }); window.__lateW = 1; }); await down(A, false); ok('(' + R + ': it is all on the server, and she has not heard so)', !!(await until(async () => (await there(F)).length === HERS.length, 20000)) && !(await A.evaluate(() => window.__heard)), [await there(F), await A.evaluate(() => window.__heard)]); }
+      if (R === 'ONCE') { await log(A, 'then'); await sleep(1200); await log(A, 'more'); await sleep(1200); await down(A, false); ok(say + 'both are there, in every part', !!(await until(async () => (await has(F, 'then')).length === HERS.length && (await has(F, 'more')).length === HERS.length, 25000)), [await has(F, 'then'), await has(F, 'more')]); await sleep(2000);
+        const puts = await A.evaluate(() => window.__puts), sets = puts.filter((x) => x.startsWith('set ')); ok(say + 'each record is made once, what comes after is a change of it', same(sets.slice().sort(), HERS.map((c) => 'set ' + c).sort()) && HERS.every((c) => puts.includes('update ' + c)), puts); ok(say + 'he is on the list she chose, and on no other', same(await listed(F), ['journey']), await listed(F)); await bye(A, B, D); }
+      if (R === 'CUT') { await A.close(); ok('(' + R + ': it is on her other phone)', !!(await until(() => B.evaluate(() => !!state.pregnancy && pregHealthReady()), 15000)));
+        const Q = await open(F, 'mia', ctx); await ready(Q); await sleep(6000); ok(say + 'opened again, every record is there', same(await there(F), HERS), await there(F)); ok(say + 'and on her screen', !!(await until(() => Q.evaluate(() => !!state.pregnancy && pregHealthReady()), 10000)));
+        ok(say + 'he is on the list she chose, and on no other', same(await listed(F), ['journey']), await listed(F)); await bye(Q, B, D); }
+      if (R.startsWith('SHUT')) { await A.evaluate(() => { endPregnancy(false); }); await sleep(1500); if (held) await A.evaluate(() => { window.__lateW = 0; }); else await down(A, false);
+        ok(say + 'nothing of it is on the server', !!(await until(async () => !(await there(F)).length, 20000)), await there(F)); await sleep(5000); ok(say + 'and it stays so, there and on her screens', !(await there(F)).length && !(await A.evaluate(() => !!state.pregnancy)) && !(await B.evaluate(() => !!state.pregnancy)), await there(F));
+        await A.close(); const Q = await open(F, 'mia', ctx); await ready(Q); await sleep(4000); ok(say + 'nor when Cubby is opened again', !(await there(F)).length && !(await Q.evaluate(() => !!state.pregnancy)), await there(F)); await bye(Q, B, D); }
     }
     if (want('START')) for (const cold of [false, true]) {
       const R = 'START' + (cold ? 2 : 1), say = 'START without a signal, closed, and opened again ' + (cold ? 'without one, and then it is back: ' : 'with one: '); console.log('\n' + R + '. ' + say);
@@ -404,6 +563,14 @@ const bend = (how) => {
       ok(say + 'it is moved, and the old copy is gone', !!(await until(left, 25000)) && (((await read(F.at('careteam'))) || {}).data || {}).careTeam[0].id === 'ada', await there(F)); await sleep(1500);
       ok(say + 'the journey keeps its list', same(((await read(F.at('journey'))) || {}).sharedWith, [F.dan]), ((await read(F.at('journey'))) || {}).sharedWith); ok(say + 'and her care team is for nobody else', !(((await read(F.at('careteam'))) || {}).sharedWith || []).length); await bye(A);
     }
+    if (want('MOVE2')) {
+      const say = 'MOVE2 an old family\'s copy, one part refused at first, and her other phone adds to that part meanwhile: '; console.log('\nMOVE2. ' + say); const F = await family('MOVE2'), HH = 'households/' + F.HH, h = await read(HH); await bare(F); const j = await read(F.at('journey')); const at = Date.now();
+      const rec = (l) => ({ ownerUid: F.mia, category: 'health', sharedWith: [F.dan], data: { weights: l } }), w = (id) => ({ id, at, kg: 70 }); await write(F.at('health'), rec([w('one')])); h.app = Object.assign({}, h.app, { pregnancy: Object.assign({}, j.data, { ownerUid: F.mia, bp: [{ id: 'old', at, sys: 121, dia: 77 }] }) }); await write(HH, h);
+      F.first = () => { window.__refuse = true; window.__refused = 0; const t = setInterval(() => { const FS = window.firebase && window.firebase.firestore; if (!FS) return; clearInterval(t); const P = FS.DocumentReference.prototype, set = P.set; P.set = function (...a) { if (/\/cat\/health$/.test(this.path) && window.__refuse) { window.__refused++; return Promise.reject(Object.assign(new Error('refused'), { code: 'permission-denied' })); } return set.apply(this, a); }; }, 1); };
+      const A = await open(F, 'mia'); F.first = null; ok('(MOVE2: her phone opens, and that part is refused)', A.__ok && !!(await until(() => A.evaluate(() => window.__refused), 20000))); await write(F.at('health'), rec([w('one'), w('two')])); await sleep(2000); await A.evaluate(() => { window.__refuse = false; });
+      ok(say + 'it is moved, and the old copy is gone', !!(await until(async () => !('pregnancy' in (((await read(HH)) || {}).app || {})), 30000)), await there(F)); await sleep(1500);
+      const r = (await read(F.at('health'))) || {}, d = r.data || {}; ok(say + 'both are in it, and its list stands', same((d.weights || []).map((x) => x.id), ['one', 'two']) && (d.bp || []).length === 1 && same(r.sharedWith, [F.dan]), { weights: d.weights, bp: d.bp, list: r.sharedWith }); await bye(A);
+    }
     if (want('AGAIN')) {
       console.log('\nAGAIN. a start the server refused'); const F = await family('AGAIN'), A = await open(F, 'mia'); ok('(AGAIN: her phone opens)', A.__ok && !!(await ready(A)));
       await A.evaluate(() => { const P = window.firebase.firestore.DocumentReference.prototype, set = P.set, done = {}; window.__refused = 0; P.set = function (...a) { if (/\/(pregnancy|mhealth)\//.test(this.path) && !done[this.path]) { done[this.path] = 1; window.__refused++; return Promise.reject(Object.assign(new Error('refused'), { code: 'permission-denied' })); } return set.apply(this, a); }; });
@@ -422,8 +589,8 @@ const bend = (how) => {
         const staged = red.filter((r) => r[0] === '('); ok('broken copy, ' + say + ': ' + rows.join(' and ') + ' red', rows.every((r) => red.some((x) => x.startsWith(r + ' '))) && !staged.length, red); } }
     if (SELF_TEST) for (const [i, [say, rows, cuts]] of OWN.entries()) {
       if ((PART && !PART.includes(rows[0])) || (process.env.SEEN_COPIES && !process.env.SEEN_COPIES.split(',').includes(String(i + 1)))) continue;
-      const missing = cuts.filter(([a]) => STORE.split(a).length !== 2).map(([a]) => a.slice(0, 80)); if (missing.length) { ok('broken copy ' + (i + 1) + ', ' + say + ': its lines are found once', false, missing); continue; }
-      const p0 = pass, f0 = fail, was = SERVED, name = 'own' + (i + 1); SERVED = cuts.reduce((t, [a, b]) => t.replace(a, () => b), STORE) + '\n;window.__copy=' + JSON.stringify(name) + ';'; inCopy = true; red = []; try { await run(name, null, rows, name); } catch (e) { red.push('(it threw: ' + String(e && e.message).slice(0, 200)); } inCopy = false; pass = p0; fail = f0; SERVED = was;
+      const inPage = (a) => STORE.split(a).length === 1, missing = cuts.filter(([a]) => (STORE + INDEX).split(a).length !== 2).map(([a]) => a.slice(0, 80)); if (missing.length) { ok('broken copy ' + (i + 1) + ', ' + say + ': its lines are found once', false, missing); continue; }
+      const p0 = pass, f0 = fail, was = SERVED, name = 'own' + (i + 1); PAGE = cuts.filter(([a]) => inPage(a)).reduce((t, [a, b]) => t.replace(a, () => b), INDEX); SERVED = cuts.filter(([a]) => !inPage(a)).reduce((t, [a, b]) => t.replace(a, () => b), STORE) + '\n;window.__copy=' + JSON.stringify(name) + ';'; inCopy = true; red = []; try { await run(name, null, rows, name); } catch (e) { red.push('(it threw: ' + String(e && e.message).slice(0, 200)); } inCopy = false; pass = p0; fail = f0; SERVED = was; PAGE = '';
       const staged = red.filter((r) => r[0] === '('); ok('broken copy ' + (i + 1) + ', ' + say + ': ' + rows.join(' and ') + ' red', rows.every((r) => red.some((x) => x.startsWith(r + ' '))) && !staged.length, red); }
   } catch (e) { inCopy = false; ok('the run finished without throwing', false, String(e && e.stack).slice(0, 500)); }
   await browser.close();

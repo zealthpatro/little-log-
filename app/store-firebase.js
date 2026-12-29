@@ -213,6 +213,8 @@
      (ensureMaternalListeners), and LL.matReady waits for both answers: pregAnsweredFor is the family whose
      server answered her own journey listen, even to say she has none. */
   var pregAnsweredFor = null;
+  // Her own journey's record as this phone last heard of it (`live`: heard from the server itself, by this page). See LL.pregMayStart.
+  var pregOwnSaid = { doc: null, live: false };
   /* Her health as the server showed it while this phone held no pregnancy, kept aside whole. It goes into her
      pregnancy only when that pregnancy then arrives from the server; one she starts here takes none of it
      (it is the last one's, or what a phone offline through a close wrote later). */
@@ -254,24 +256,27 @@
   /* WHO MAY SEE HER RECORDS IS SAID BY HER TAP, AND BY NOTHING ELSE. An entry is an update of the data alone: it never
      says who may see it, and it never makes a record. A record is made whole, list and all, only when a pregnancy starts
      here (or is claimed or moved here): then each part is owed once. `hers`: the pregnancy of hers this page last took in
-     or began, in which family, begun here or not, and the parts of it still to be made. */
+     or began, in which family, begun here or not, and the parts of it still to be made: 1 not sent yet, 2 sent and not
+     answered, 'moved' not sent, and a record there is this one's own (maybeMigrateLegacyJourney). */
   var hers = { ref: null, p: null, here: false, owed: {} };
   function owes(p, part) {
     if (hers.ref !== hhRef || (hers.p !== p && samePreg(hers.p, p) !== 'same')) {
       hers = { ref: hhRef, p: p, here: true, owed: { journey: 1 } };
       Object.keys(MAT_CATS).forEach(function (cat) { hers.owed[cat] = 1; });
     }
-    return !!hers.owed[part];
+    return !!hers.owed[part] && hers.owed[part] !== 2;
   }
-  // Begun here and not on its way yet: what the server says of her records now is still the last one's.
-  function justBegun(p) {
-    var u = auth.currentUser;
-    return !!p && !!u && p.ownerUid === u.uid && hers.ref === hhRef && samePreg(hers.p, p) === 'other';
+  /* Begun here, and this part of it not on the server yet: what is heard of that part is still the last one's. Sent is not
+     enough. On a slow phone a save is some time on its way into the phone's own copy, and until then that copy can show
+     the last one's, an entry of it that waits here included. */
+  function justBegun(p, part) {
+    var u = auth.currentUser, one = samePreg(hers.p, p), owed = hers.owed[part];
+    return !!p && !!u && p.ownerUid === u.uid && hers.ref === hhRef && (one === 'other' || (one === 'same' && (owed === 1 || owed === 2)));
   }
   // A part owed is on its way. Refused, it is owed again.
   function madeWhole(part, sent) {
-    var h = hers; delete h.owed[part];
-    return sent.catch(function (e) { h.owed[part] = 1; throw e; });
+    var h = hers, how = h.owed[part]; h.owed[part] = how === 1 ? 2 : 0;
+    return sent.then(function (r) { if (h.owed[part] === 2) h.owed[part] = 0; return r; }, function (e) { h.owed[part] = how; throw e; });
   }
   // Her tap: the people she changed, and nobody else. `put` writes one change of the list.
   function listChange(was, next, put) {
@@ -1556,6 +1561,7 @@
     unsub = []; matUnsub = []; pregUnsub = []; booted = false; knownEvents = {}; serverAuthor = {};
     _lastInviteEmail = ''; // per-uid cache: never let one account's invite email survive into the next
     matOwner = null; matShared = {}; matStarted = null; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null; matSeen = {}; pregSeen = null;
+    pregOwnSaid = { doc: null, live: false };
     hers = { ref: null, p: null, here: false, owed: {} };
     pregOwner = null; pregBack = false; pregEnded = null; pregShared = []; pregSharedFor = null; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
@@ -2621,8 +2627,8 @@
     knownMat[cat] = stableStringify(data);
     matSeen[cat] = { p: p, sig: stableStringify([own, shared]) };
   }
-  // Fold a category doc's data back into state.pregnancy (private fields live in memory only).
-  function applyMatDoc(cat, d) {
+  // Fold a category doc's data back into state.pregnancy (private fields live in memory only). `its`: hers in any case.
+  function applyMatDoc(cat, d, its) {
     if (!d) return;
     /* ONLY the maternal categories fold into state.pregnancy. This guard looks redundant today and
        is not: the mhealth collection is a general owner-private store, this listener is a
@@ -2632,7 +2638,7 @@
        journey doc, which carries sharedWith. Storing anything owner-private outside MAT_CATS
        (medicines, next) would publish it to everyone she told she was pregnant. Fail closed. */
     if (!MAT_CATS[cat]) return;
-    if (matLoaded && justBegun(state.pregnancy) && state.pregnancy.ownerUid === matOwner) return; // the last one's
+    if (!its && justBegun(state.pregnancy, cat) && state.pregnancy.ownerUid === matOwner) return; // the last one's
     matShared[cat] = d.sharedWith || [];
     /* She writes these and her partner's phone draws them, so they get the journey's checks
        (numbers stay numbers, units on their list, lists stay lists). And a doc sets only the keys
@@ -2751,7 +2757,8 @@
         if (!first && !snap.docChanges().length) return; // only metadata changed (a write of ours settling): nothing new to fold
         applyingRemote = true;
         matBare = state.pregnancy ? null : {}; // rebuilt whole from each answer while no pregnancy is here
-        snap.forEach(function (doc) { applyMatDoc(doc.id, doc.data()); });
+        // Her mood notes are hers, whichever pregnancy they were written in: still there when the server answers, they go on.
+        snap.forEach(function (doc) { applyMatDoc(doc.id, doc.data(), first && doc.id === 'mood'); });
         applyingRemote = false;
         if (first) { matLoaded = true; ensureMaternalListeners._retryMs = 0; }
         if (booted) rerender(); // her health inputs open now (LL.matReady)
@@ -2777,7 +2784,7 @@
       }, function (snaps) { // the listener's first answer, by another road: folded the same way
         applyingRemote = true;
         matBare = state.pregnancy ? null : {};
-        snaps.forEach(function (doc, i) { if (doc.exists) applyMatDoc(cats[i], doc.data()); });
+        snaps.forEach(function (doc, i) { if (doc.exists) applyMatDoc(cats[i], doc.data(), cats[i] === 'mood'); });
         applyingRemote = false;
         matLoaded = true; ensureMaternalListeners._retryMs = 0;
         if (booted) rerender();
@@ -2867,7 +2874,7 @@
     if (!d) return;
     var data = ing().blob(d.data || {}); // a partner writes data.precon here, so it is ingested like the blob
     var me = auth.currentUser && auth.currentUser.uid, one = samePreg(state.pregnancy, data);
-    if (owner === me && one === 'other' && justBegun(state.pregnancy)) return; // the last one's: see justBegun
+    if (owner === me && one === 'other' && justBegun(state.pregnancy, 'journey')) return; // the last one's: see justBegun
     pregShared = d.sharedWith || [];
     var sig = stableStringify([data, pregShared]);
     if (owner === me && state.pregnancy && knownPregJourney !== null && pregSeen && pregSeen.p === state.pregnancy && pregSeen.sig === sig) {
@@ -2930,6 +2937,7 @@
     if (!hhRef || !u || p.ownerUid !== u.uid || (matLoaded && matOwner === u.uid)) return;
     var base = hhRef.collection('mhealth').doc(u.uid).collection('cat');
     Object.keys(MAT_CATS).forEach(function (cat) {
+      if (cat === 'mood') return; // never shared; and a write of ours on its way would show it as there when it is gone
       base.doc(cat).update({ sharedWith: [], updatedAt: window.LL.serverTimestamp() })
         .catch(function (e) { if (!e || e.code !== 'not-found') console.warn('mhealth lists', e && e.code); });
     });
@@ -3131,6 +3139,7 @@
         }, wait);
       }
       own.push(base.doc(uidNow).onSnapshot({ includeMetadataChanges: true }, function (doc) {
+        pregOwnSaid = { doc: doc, live: !doc.metadata.fromCache || pregOwnSaid.live };
         if (answered(doc) && booted) rerender();
       }, refused));
       // The owner (or whoever holds her own doc) reads her own journey.
@@ -3153,7 +3162,7 @@
              screen, when it was not begun here, has been closed if the server itself says so: what this phone still had to
              say of it does not keep it. And one just begun here is not the one that is gone. */
           var closed = !!hers.p && hers.p === state.pregnancy && hers.ref === hhRef && !hers.here && !(doc.metadata && doc.metadata.fromCache);
-          if (pregOwner === uidNow && (pregBack || closed) && !justBegun(state.pregnancy)) {
+          if (pregOwner === uidNow && (pregBack || closed) && !justBegun(state.pregnancy, 'journey')) {
             if (state.pregnancy && !(doc.metadata && doc.metadata.fromCache)) pregEnded = { createdAt: state.pregnancy.createdAt };
             pregOwner = null; clearPregJourneyState();
           }
@@ -3504,7 +3513,7 @@
       // already see it via the blob). The owner can trim this later in the privacy sheet.
       if (journeyOwed) pregShared = ((window.LL.members && Object.keys(window.LL.members)) || []).filter(function (m) { return m !== uidNow; });
       if (journeyOwed) { pregSharedFor = p; hers = { ref: hhRef, p: p, here: true, owed: { journey: 1 } }; } // the journey is made here
-      catsOwed.forEach(function (c) { hers.owed[c] = 1; }); // and so is each of these, with the list just read
+      catsOwed.forEach(function (c) { hers.owed[c] = 'moved'; }); // and so is each of these, with the list just read
       // Both started in THIS tick, as pushNow does: once the journey doc lands, its own listener folds
       // that doc into state.pregnancy, and nothing may be read from state after that point.
       return Promise.all([syncPregJourney(uidNow), syncMaternal(uidNow)]).then(readServer).then(function (after) {
@@ -5580,6 +5589,19 @@
     if (p && p.ownerUid && p.ownerUid !== u.uid) return true; // kept on this phone ('local'), or her partner's
     if ((!p || !p.ownerUid) && pregAnsweredFor !== hhRef) return false; // none here yet: see pregAnsweredFor
     return matLoaded && matOwner === u.uid;
+  };
+  /* May she start one? Asked with another member's on the screen, where matReady does not look at hers. True: none of hers
+     is there, and the server has said so. False: it has not answered yet; or this phone holds one, and cannot hear now
+     whether it has been closed. 'hers': there is one. It is on the screen now, and nothing is written over it. */
+  window.LL.pregMayStart = function () {
+    var u = auth.currentUser, p = state.pregnancy, it = pregOwnSaid;
+    if (!u || !hhRef || !p || !p.ownerUid || p.ownerUid === 'local' || p.ownerUid === u.uid) return true;
+    if (pregAnsweredFor !== hhRef) return false;
+    if (!it.doc.exists) return true;
+    if (navigator.onLine === false || (it.live && it.doc.metadata.fromCache)) return false;
+    clearPregJourneyState(); pregOwner = u.uid; // the other one is let go of first, so nothing of it stays in hers
+    applyPregJourney(u.uid, it.doc.data());
+    return 'hers';
   };
   window.LL.matCanRead = function (cat) {
     var u = auth.currentUser, p = state.pregnancy;

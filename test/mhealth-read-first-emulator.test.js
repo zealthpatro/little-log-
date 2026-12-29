@@ -1021,7 +1021,7 @@ const FAULTS = `(() => {
       onCachedCopy: mutate("        var first = !matLoaded && !(snap.metadata && snap.metadata.fromCache);", "        var first = !matLoaded;"),
       noWait: mutate("    return matLoaded && matOwner === u.uid;\n  };", "    return true;\n  };"),
       noRetry: mutate("        if (matOwner !== uidNow || hhRef !== ref) return;\n        matOwner = null;", "        if (matOwner !== uidNow || hhRef !== ref) return;\n        return;"),
-      goneOnEcho: mutate("if (pregOwner === uidNow && (pregBack || closed) && ", "if (pregOwner === uidNow && "),
+      goneOnEcho: mutate("if (pregOwner === uidNow && (pregBack || closed) && !justBegun(state.pregnancy, 'journey')) {", "if (pregOwner === uidNow) {"),
       noNullWait: mutate("    if ((!p || !p.ownerUid) && pregAnsweredFor !== hhRef) return false; // none here yet: see pregAnsweredFor\n", ''),
       noBareListen: mutate("    if (!owner) owner = uidNow;                  // none here, or none owned yet: her own (see pregAnsweredFor)\n", ''),
       noBareFold: mutate("    if (matBare && !had && owner === matOwner) Object.keys(matBare).forEach(function (k) { p[k] = matBare[k]; });\n", ''),
@@ -1031,7 +1031,7 @@ const FAULTS = `(() => {
     // And one out of the page this run serves.
     const mutateIndex = (a, b) => (REAL_INDEX.indexOf(a) < 0 ? null : REAL_INDEX.split(a).join(b));
     const MI = {
-      noSwapWait: mutateIndex("function pregSwapReady(){\n  if(pregHealthReady()) return true;", "function pregSwapReady(){\n  return true;"),
+      noSwapWait: mutateIndex("  if(may&&pregHealthReady()) return true;", "  return true;"),
       // One guard at a time: each door, then each act behind it.
       noExpectingDoor: mutateIndex("function openExpectingSetup(mode){\n  if(!pregSwapReady()) return;\n", "function openExpectingSetup(mode){\n"),
       noTryingDoor: mutateIndex("  if(!ex&&!pregSwapReady()) return;\n", ''),

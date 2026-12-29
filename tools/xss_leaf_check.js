@@ -357,12 +357,12 @@ function matHarness() {
     pass: (STORE_SRC.match(/^\s*var PASS = \{[^\n]*\};$/m) || [null])[0],
     ing: cutFn(STORE_SRC, 'function ing()'),
     stableStringify: cutFn(STORE_SRC, 'function stableStringify(o)'),
-    applyMatDoc: cutFn(STORE_SRC, 'function applyMatDoc(cat, d)'),
+    applyMatDoc: cutFn(STORE_SRC, 'function applyMatDoc(cat, d, its)'),
   };
   const missing = Object.keys(need).filter((k) => !need[k]);
   if (missing.length) return { missing };
   const cats = new Function(need.cats + '\nreturn MAT_CATS;')();
-  const src = 'var matShared = {}, knownMat = {}, matSeen = {}, matLoaded = false;\n' + need.pass + '\n' + need.ing + '\n' + need.cats + '\n' + need.stableStringify + '\n'
+  const src = 'var matShared = {}, knownMat = {}, matSeen = {}, matLoaded = false;\nfunction justBegun() { return false; }\n' + need.pass + '\n' + need.ing + '\n' + need.cats + '\n' + need.stableStringify + '\n'
     + need.applyMatDoc + '\nreturn { apply: applyMatDoc, cats: MAT_CATS, known: function () { return knownMat; } };';
   return { src, cats, missing };
 }

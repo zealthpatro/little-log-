@@ -428,7 +428,7 @@ const seed = (over) => Object.assign({
       samePreg: fnSrc(storeSrc, 'function samePreg(a, b)'),
       pregListOf: fnSrc(storeSrc, 'function pregListOf(p)'),
       owes: fnSrc(storeSrc, 'function owes(p, part)'),
-      justBegun: fnSrc(storeSrc, 'function justBegun(p)'),
+      justBegun: fnSrc(storeSrc, 'function justBegun(p, part)'),
       madeWhole: fnSrc(storeSrc, 'function madeWhole(part, sent)'),
       ensurePregFields: fnSrc(idxSrc, 'function ensurePregFields(p)'),
       /* applyPregJourney runs every snapshot through ing().blob(), store-firebase's handle on

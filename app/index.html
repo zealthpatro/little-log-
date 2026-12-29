@@ -13194,7 +13194,7 @@ function savePlanning(){
     return;
   }
   if(!pregSwapReady()) return;
-  const _priorMood=(state.pregnancy&&state.pregnancy.moodLog&&state.pregnancy.moodLog.length)?state.pregnancy.moodLog.slice():keptMoodLog();
+  const _priorMood=(state.pregnancy&&pregHealthIsOwner()&&state.pregnancy.moodLog&&state.pregnancy.moodLog.length)?state.pregnancy.moodLog.slice():keptMoodLog();
   archiveBornPregnancy(state.pregnancy); // the same archive the expecting door writes
   state.pregnancy={ id:uid(), ownerUid:myUid(), stage:'planning', dueDate:null, lmp:lmpMs, cycleLen:cyc,
     periods:lmpMs?[lmpMs]:[], tryingSince:since,
@@ -13945,9 +13945,12 @@ function pregHealthLoaded(){ if(pregHealthReady()) return true; toast(pregHealth
    clear them; one closed before it was archived without her mood notes, which the close then deleted. So
    every door that replaces or ends state.pregnancy waits here: the expecting and trying setups and the close
    sheet, and the acts behind them for a sheet already open. Reopening the trying setup, a positive test and
-   the birth keep the same pregnancy and its health, so none of them waits. */
+   the birth keep the same pregnancy and its health, so none of them waits. With another member's on the screen,
+   hers is looked for first (LL.pregMayStart): one that is still going comes up, and nothing is started. */
 function pregSwapReady(){
-  if(pregHealthReady()) return true;
+  const may=!(window.LL&&window.LL.pregMayStart)||window.LL.pregMayStart();
+  if(may==='hers'&&!state.pregnancy.bornBabyId){ viewingPreg=true; closeSheet(); render(); return false; }
+  if(may&&pregHealthReady()) return true;
   toast(navigator.onLine===false?'You can do this once you’re back online.':'Loading your health records…');
   return false;
 }
@@ -14069,7 +14072,7 @@ function savePregnancy(){
      why the document is keyed by owner. Carry it forward. */
   // ...and after a loss there is no `prev` at all, so the copy endPregnancy(true) kept on the
   // archive entry is the only place it still exists. Same rule, one gap further back.
-  const keepMood=(prev&&prev.moodLog&&prev.moodLog.length)?prev.moodLog.slice():keptMoodLog();
+  const keepMood=(prev&&pregHealthIsOwner()&&prev.moodLog&&prev.moodLog.length)?prev.moodLog.slice():keptMoodLog();
   archiveBornPregnancy(prev);
   /* Blood group and Rh do not change between pregnancies, and asking for them again is the app
      telling her the last one did not happen. Seed from the record just archived. GBS is a swab
@@ -16088,7 +16091,7 @@ function openAddCareTeam(){
     <div class="field"><label>Phone (optional)</label><input id="ctPhone" inputmode="tel" placeholder="Phone number">${wwa('preg.careteam')}</div>
     <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="addCareTeam()">Add</button>`,'preg');
 }
-function addCareTeam(){ const n=$('#ctName').value.trim(); if(!n){toast('Add a name');return;} if(!pregJourneyCanWrite()||!pregHealthLoaded())return; state.pregnancy.careTeam.push({id:uid(),name:n,role:$('#ctRole').value,phone:$('#ctPhone').value.trim()}); persist(); closeSheet(); render(); toast('Added'); }
+function addCareTeam(){ const n=$('#ctName').value.trim(); if(!n){toast('Add a name');return;} if(!pregJourneyCanWrite()||!pregHealthLoaded())return; (state.pregnancy.careTeam=state.pregnancy.careTeam||[]).push({id:uid(),name:n,role:$('#ctRole').value,phone:$('#ctPhone').value.trim()}); persist(); closeSheet(); render(); toast('Added'); }
 function removeCareTeam(id){ if(!pregJourneyCanWrite()||!pregHealthLoaded())return; state.pregnancy.careTeam=(state.pregnancy.careTeam||[]).filter(m=>m.id!==id); persist(); render(); }
 
 /* ---- Maternal privacy: your health is yours, shared only by your consent (gate G1) ---- */
