@@ -54,6 +54,9 @@ const famDay = (T) => {
   return WRAP(T, evs);
 };
 
+/* One nursing on the left, begun at 23:50 so many days ago: fifteen minutes, so she came off at 00:05 the day after. */
+const famNursed = (days) => (T) => WRAP(T, [{ id: 'n1', type: 'feed', babyId: 'b1', method: 'breast', side: 'left', dur: 15 * M, time: at(23, 50, days), authorId: 'local' }]);
+
 const READ = () => {
   const q = (s) => document.querySelector('#scroll ' + s), all = (s) => [...document.querySelectorAll('#scroll ' + s)];
   const nav = document.querySelector('.nav'), bar = nav ? Math.round(nav.getBoundingClientRect().top) : null;
@@ -62,7 +65,7 @@ const READ = () => {
   return { today: !!document.querySelector('.home-answer'), lands: !!(window.CubbyToday && window.CubbyToday.land), greet: g ? g.textContent.replace(/\s+/g, ' ').trim() : '',
     scene: pic ? pic.getAttribute('src').split('/').pop() : '', bar, tiles, whole: bar == null ? null : tiles.filter((t) => t[2] <= bar).length,
     feed: tiles.length ? tiles[0][1] : null, h2: ((q('.td-answer h2') || {}).textContent || '').trim(), rows: all('.td-answer .td-row').length,
-    handoff: !!q('.td-handoff'), lines: all('.ww-line').map((n) => [(n.dataset.tip || 'wake'), n.getBoundingClientRect().top >= under ? 'under the quick logs' : 'above the quick logs']) };
+    handoff: !!q('.td-handoff'), why: ((document.querySelector('#sheet .td-why') || {}).textContent || '').replace(/\s+/g, ' ').trim(), lines: all('.ww-line').map((n) => [(n.dataset.tip || 'wake'), n.getBoundingClientRect().top >= under ? 'under the quick logs' : 'above the quick logs']) };
 };
 const TICK = (mins) => {
   const R = Date, sh = mins * 60000;
@@ -91,11 +94,13 @@ const CASES = [
   { id: '2-day-handoff-390', title: 'Today\'s gaps, a day with something handed over', what: '14:13 on a 390 x 844 phone, Sam logged while she was away.', T: clock(14, 13), sam: true },
   { id: '2-evening-390', title: 'Today\'s gaps, an evening with the painting', what: '20:00 on a 390 x 844 phone.', T: clock(20, 0) },
   { id: '1b-night-390', title: 'The quick logs sit eight pixels higher', what: '03:12 on a 390 x 844 phone.', T: clock(3, 12) },
-  { id: 'A-night-390', title: 'The note about the picture stands under the quick logs', what: '03:12 on a 390 x 844 phone, the note not yet answered.', T: clock(3, 12), note: true },
-  { id: 'A-night-375', title: 'The note about the picture stands under the quick logs, a short phone', what: '03:12 on a 375 x 667 phone, the note not yet answered.', T: clock(3, 12), w: 375, h: 667, note: true },
-  { id: 'A-day-390', title: 'The note about the picture stands under the quick logs, by day too', what: '14:13 on a 390 x 844 phone, the note not yet answered.', T: clock(14, 13), note: true },
+  { id: 'A-night-390', title: 'The note about the picture stands under the quick logs', what: '03:12 on a 390 x 844 phone, the note not yet answered. The last shot is one small scroll further.', T: clock(3, 12), note: true, scroll: true },
+  { id: 'A-night-375', title: 'The note about the picture stands under the quick logs, a short phone', what: '03:12 on a 375 x 667 phone, the note not yet answered. The last shot is one small scroll further.', T: clock(3, 12), w: 375, h: 667, note: true, scroll: true },
+  { id: 'A-day-390', title: 'The note about the picture stands under the quick logs, by day too', what: '14:13 on a 390 x 844 phone, the note not yet answered. The last shot is one small scroll further.', T: clock(14, 13), note: true, scroll: true },
   { id: 'B-morning-375', title: 'No painting on a short page: a morning', what: '08:00 on a 375 x 667 phone.', T: clock(8, 0), w: 375, h: 667 },
   { id: 'B-evening-375', title: 'No painting on a short page: an evening', what: '20:00 on a 375 x 667 phone.', T: clock(20, 0), w: 375, h: 667 },
+  { id: 'F1-ended-today', title: 'The feed sheet gives the last nursing the time Today gives it', what: 'Nursed on the left from 23:50 last night until 00:05. The feed sheet at 14:13, with logging that remembers switched on (it is off in the code).', T: clock(14, 13), state: famNursed(1), remembers: true, act: 'openFeed();setFeedMethod("breast")' },
+  { id: 'F1-ended-yesterday', title: 'The feed sheet gives the last nursing the time Today gives it: the day before', what: 'Nursed on the left from 23:50 two nights ago until 00:05 yesterday. The feed sheet at 14:13, with logging that remembers switched on (it is off in the code).', T: clock(14, 13), state: famNursed(2), remembers: true, act: 'openFeed();setFeedMethod("breast")' },
   { id: 'B-morning-320', title: 'No painting on a short page: the smallest phone', what: '08:00 on a 320 x 568 phone.', T: clock(8, 0), w: 320, h: 568 },
 ];
 
@@ -132,16 +137,17 @@ const CASES = [
       localStorage.setItem('cubby-seen-local', JSON.stringify(seen));
       localStorage.setItem('cubby-prompts:local', JSON.stringify({ first_log_invite: { done: 1, day: 'answered' } }));
       if (calm) localStorage.setItem('cubby-rhythm-hidden-local', '1');   // the rhythm card put away: the wake-window line has its place
-    }, o.day ? famDay(T) : fam(T, o), Object.assign({ tip_getstarted: 1, tip_logguide: 1, home: 1, log: 1, album: 1, health: 1, welcome: 1, install: 1, leftnote: 1, gs: 1 }, o.note ? {} : { tip_picturedoor: 1 }),
+    }, o.state ? o.state(T) : o.day ? famDay(T) : fam(T, o), Object.assign({ tip_getstarted: 1, tip_logguide: 1, home: 1, log: 1, album: 1, health: 1, welcome: 1, install: 1, leftnote: 1, gs: 1 }, o.note ? {} : { tip_picturedoor: 1 }),
       { p0: PX, p1: PX, p2: PX }, !!o.calm);
     await page.reload({ waitUntil: 'networkidle2' });
     await sleep(900);
-    await page.evaluate((sam, away) => {
+    await page.evaluate((sam, away, remembers) => {
       window.LL = window.LL || {}; LL.members = sam ? { local: 'owner', uidSam: 'caregiver' } : { local: 'owner' }; LL.memberInfo = { uidSam: { name: 'Sam' }, local: { name: 'Maya' } };
       if (sam) _awaySince = away;
+      if (remembers) cubbyApplyConfig({ rollout: { homeAnswer: 'all', logRemembers: 'all' } }, true);   // what config/app would say
       try { window.CubbyToday.land(); } catch (e) {}
       render();
-    }, !!o.sam, T - 3 * H);
+    }, !!o.sam, T - 3 * H, !!o.remembers);
     try { await page.evaluate(() => document.fonts.ready.then(() => 1)); } catch (e) {}
     await sleep(500);
     return page;
@@ -153,7 +159,7 @@ const CASES = [
   };
   const hhmm = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const says = (r) => [r.feed == null ? 'no quick logs read' : 'Feed starts ' + r.feed + ' down', r.whole == null ? '' : r.whole + ' of ' + r.tiles.length + ' tiles whole above the bar',
-    r.scene ? 'painting' : 'no painting', r.lines.length ? r.lines.map((l) => (l[0] === 'picturedoor' ? 'note about the picture ' : 'wake-window line ') + l[1]).join(', ') : ''].filter(Boolean).join(' · ');
+    r.scene ? 'painting' : 'no painting', r.why ? 'the sheet says: ' + r.why : '', r.lines.length ? r.lines.map((l) => (l[0] === 'picturedoor' ? 'note about the picture ' : 'wake-window line ') + l[1]).join(', ') : ''].filter(Boolean).join(' · ');
 
   for (const c of CASES) {
     const row = { id: c.id, title: c.title, what: c.what, phone: (c.w || 390) + ' x ' + (c.h || 844), shots: [] };
@@ -172,7 +178,20 @@ const CASES = [
           await shoot(name + ', ' + hhmm(c.T), side + '-arrive');
           await page.evaluate(TICK, c.then); await page.evaluate(() => render()); await sleep(400);
           await shoot(name + ', ' + hhmm(c.T + c.then * M) + ' after a repaint', side + '-repaint');
-        } else await shoot(name, side);
+        } else {
+          if (c.act) { await page.evaluate((j) => { (0, eval)(j); }, c.act); await sleep(900); }
+          await shoot(name, side);
+          if (c.scroll) {   // one small scroll: just far enough to bring the note about the picture whole above the bar
+            const by = await page.evaluate(() => {
+              const sc = document.getElementById('scroll'), n = sc && sc.querySelector('.ww-line[data-tip="picturedoor"]'), nav = document.querySelector('.nav');
+              if (!n || !nav) return 0;
+              const need = Math.ceil(n.getBoundingClientRect().bottom - (nav.getBoundingClientRect().top - 16));
+              if (need > 0) sc.scrollTop += need;
+              return Math.max(0, need);
+            });
+            if (by > 0) { await sleep(350); await shoot(name + ', scrolled ' + by + ' px', side + '-scrolled'); }
+          }
+        }
       } catch (e) { out.errors.push(c.id + ' ' + side + ': ' + String(e && e.message).slice(0, 300)); }
       if (page) { try { await page.close(); } catch (e) {} }
     }
