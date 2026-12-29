@@ -315,11 +315,15 @@ function runner(browser, broken) {
     },
     async side() {
       const sheet = async (o) => { const p = await open(o); await run(p, 'openFeed();setFeedMethod("breast")'); return { p, on: () => p.evaluate(() => feedDraft.side), why: () => text(p, '.td-why') }; };
-      let q = await sheet({}); ok('left last time: it opens on the right, and says why', (await q.on()) === 'right' && (await q.why()) === 'Left last time, 10:40 AM', [await q.on(), await q.why()]);
+      let q = await sheet({}); ok('left last time: it opens on the right, and says why', (await q.on()) === 'right' && (await q.why()) === 'Left last time, 10:55 AM', [await q.on(), await q.why()]);
+      // One feed, one time on both screens: Today's line under the answer is still there behind the sheet.
+      const today = await text(q.p, '.home-answer .td-side'), hhmm = (t) => (t.match(/\d+:\d\d [AP]M$/) || [''])[0];
+      ok('and it gives that feed the time Today gives it, when she came off (begun 10:40, 15 minutes)', today === 'Last nursed on the left, 10:55 AM' && hhmm(await q.why()) === hhmm(today), { why: await q.why(), today });
       await run(q.p, `feedDraft.side='left';renderFeedSheet()`); ok('what she picks herself stays picked', (await q.on()) === 'left'); await q.p.done();
-      q = await sheet({ state: family({ events: [nurse(at(22, 5, 1), 'both')] }) }); ok('both last time: both again, and it says it was yesterday', (await q.on()) === 'both' && (await q.why()) === 'Both sides last time, yesterday, 10:05 PM', await q.why()); await q.p.done();
+      q = await sheet({ state: family({ events: [nurse(at(22, 5, 1), 'both')] }) }); ok('both last time: both again, and it says it was yesterday', (await q.on()) === 'both' && (await q.why()) === 'Both sides last time, yesterday, 10:20 PM', await q.why()); await q.p.done();
+      q = await sheet({ state: family({ events: [nurse(at(23, 50, 1), 'left')] }) }); ok('begun before midnight and ended after it: that was today, at the time she came off', (await q.why()) === 'Left last time, 12:05 AM', await q.why()); await q.p.done();
       q = await sheet({ state: family({ babies: [family().babies[0], ada], events: day().concat(nurse(at(12), 'right', { babyId: 'b2' })) }) }); await run(q.p, `targetSetOne('b2');renderFeedSheet()`);
-      ok('turned to the twin: the twin\'s own other side', (await q.on()) === 'left' && (await q.why()) === 'Right last time, 12:00 PM', [await q.on(), await q.why()]); await run(q.p, `targetSetAll();renderFeedSheet()`); ok('for both babies it says nothing about a last side', (await q.why()) === '', await q.why()); await q.p.done();
+      ok('turned to the twin: the twin\'s own other side', (await q.on()) === 'left' && (await q.why()) === 'Right last time, 12:15 PM', [await q.on(), await q.why()]); await run(q.p, `targetSetAll();renderFeedSheet()`); ok('for both babies it says nothing about a last side', (await q.why()) === '', await q.why()); await q.p.done();
       const p = await open({}); await run(p, 'openFeed()'); const opts = () => text(p, '.opt-grid .opt'); ok('before six months: breast and bottle', /Breast/.test(await opts()) && /Bottle/.test(await opts()) && !/Water|Solids/.test(await opts()), await opts());
       await run(p, `[...document.querySelectorAll('#sheet button')].find((b)=>b.textContent.trim()==='Something else').click()`); ok('something else: water and solids', /Water/.test(await opts()) && /Solids/.test(await opts()), await opts()); await p.done();
       const z = await open({ rollout: { homeAnswer: 'all' } }); await run(z, 'openFeed()'); ok('Today on, remembering off: the feed sheet as it is today', (await z.evaluate(() => feedDraft.side)) === 'left' && /Water/.test(await text(z, '.opt-grid .opt')) && !(await text(z, '.td-why'))); await z.done();
@@ -588,6 +592,8 @@ const COPIES = [
   ['the feed opens on the same side again', T, "last.side==='left'?'right':last.side==='right'?'left':'both'", 'last.side', 'side'],
   ['the twin gets the other one\'s side', T, 'todayEvents(ids[0]).find', 'todayEvents(state.activeBabyId).find', 'side'],
   ['her own pick is turned back', T, "if(d.sideFor===key) return d.sideWhy||'';", '', 'side'],
+  ['the feed sheet gives the time she began, and Today the time she came off', T, "const at=sinceAnchor('feed', last);", 'const at=last.time;', 'side'],
+  ['the feed sheet\'s day word goes by when she began', T, "const day=dayKey(at)===dayKey(now())?'':', '+dayLabel(at).toLowerCase();", "const day=dayKey(last.time)===dayKey(now())?'':', '+dayLabel(last.time).toLowerCase();", 'side'],
   ['Undo leaves the nap running', T, "  delete tt.sleep; persist(); render(); toast('Undone'", "  persist(); render(); toast('Undone'", 'nap'],
   ['Undo takes back a nap that was changed since', T, '!tt.sleep || tt.sleep.start!==at', '!tt.sleep', 'nap'],
   ['closing "Already finished" loses the nap', T, 'openPastSleep(true); logTimes.over=t?', 'delete timersFor(bid).sleep; openPastSleep(true); logTimes.over=t?', 'nap'],

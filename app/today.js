@@ -232,8 +232,11 @@ function rememberSide(d){
   if(!last){ d.side='left'; return ''; }
   d.side=last.side==='left'?'right':last.side==='right'?'left':'both';
   const was=last.side==='both'?'Both sides':last.side==='left'?'Left':'Right';
-  const day=dayKey(last.time)===dayKey(now())?'':', '+dayLabel(last.time).toLowerCase();
-  return d.sideWhy=`${was} last time${day}, ${fmtClock(last.time)}`;
+  /* When she came off, not when she began: the one time Today gives this feed (its own row, and "Last nursed" in
+     todayAnswer). The day word goes by that time too. */
+  const at=sinceAnchor('feed', last);
+  const day=dayKey(at)===dayKey(now())?'':', '+dayLabel(at).toLowerCase();
+  return d.sideWhy=`${was} last time${day}, ${fmtClock(at)}`;
 }
 // Before solids, water and solids wait behind one button, unless that is what this sheet opened on.
 function feedChoices(order, solidsStage, d){
