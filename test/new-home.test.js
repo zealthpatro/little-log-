@@ -17,7 +17,8 @@
  *   scene    a small painting beside the greeting, mornings and evenings only; never over a timer, a loss, or a gap where it did not load;
  *            none on a short page (under 720 high), by the height she arrived with
  *   hours    one pinned day, each of its four parts on purpose: what the top says, and every gap of every state on the contract
- *   arrive   the top is chosen when she arrives (the app opened, back from another tab, back after twenty minutes), never by a repaint
+ *   arrive   the top is chosen when she arrives (the app opened, back from another tab, back after twenty minutes), never by a repaint;
+ *            a page drawn while nobody was looking has waited from then
  *   note     one note at a time, in one place: the note about the picture and the wake-window line take turns under the quick logs, and no tile moves
  *   tiles    what is whole above the bar when she opens it, at night and in the morning, on a 390 x 844 phone and a 375 x 667 one
  *   fit      320 and 390, light and Night, large text: nothing runs off the side, every new button is a finger wide
@@ -74,6 +75,9 @@ function runner(browser, broken) {
     await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: o.night ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
     if (broken || o.block) { await p.setRequestInterception(true); p.on('request', (r) => { const u = new URL(r.url()).pathname, f = u === '/app/' ? 'app/index.html' : u.slice(1);
       if (o.block && u.includes(o.block)) r.abort(); else if (broken && f === broken.file) r.respond({ status: 200, contentType: f.endsWith('.js') ? 'text/javascript' : 'text/html', body: broken.body }); else r.continue(); }); }
+    // hidden: the page is drawn while nobody is looking (a tab opened behind another); __look() is her first look at it
+    if (o.hidden) await p.evaluateOnNewDocument(() => { let h = true; Object.defineProperty(document, 'hidden', { get: () => h, configurable: true });
+      Object.defineProperty(document, 'visibilityState', { get: () => (h ? 'hidden' : 'visible'), configurable: true }); window.__look = () => { h = false; document.dispatchEvent(new Event('visibilitychange')); }; });
     // seeded before the app boots; the clock runs from 14:13
     await p.evaluateOnNewDocument((s, shift, seen, store) => {
       const R = Date; function F(...a) { return a.length ? new R(...a) : new R(R.now() + shift); } F.prototype = R.prototype; F.now = () => R.now() + shift; F.parse = R.parse; F.UTC = R.UTC; window.Date = F;
@@ -441,6 +445,13 @@ function runner(browser, broken) {
       ok('arrive: five minutes in another app is not arriving', !wrong.glance.length, wrong.glance);
       ok('arrive: twenty-five minutes away is, and the top is the new hour\'s', !wrong.away.length, wrong.away);
       ok('arrive: so is coming back to Today from another tab', !wrong.tab.length, wrong.tab);
+      /* A page drawn while nobody was looking: a tab opened behind another, the app brought back in the background. It has
+         waited since it was drawn, so the same twenty minutes decide whether her first look at it is arriving. */
+      for (const [mins, want, what] of [[5, N + '/no picture', 'five minutes on, her first look is a glance like any other'], [25, 'Good morning/morning', 'twenty-five minutes on, her first look is arriving, and the top is the hour she looks in']]) {
+        const T = clock(4, 58), p = await open({ at: T, state: fam(T), seen: KNOWS, hidden: true }), a = await see(p);
+        await p.evaluate(TICK, mins); await run(p, '__look()'); await sleep(450); const r = await see(p); await p.done();
+        ok(`arrive: a page drawn at 4:58 before anybody looked: ${what}`, top(a) === N + '/no picture' && top(r) === want, { a, r });
+      }
       // Midnight, on a first look of the day (nothing kept of when she last looked): the line says "Today", and today is the day she arrived in.
       const T = clock(23, 58), p = await open({ at: T, state: fam(T), seen: KNOWS }); await run(p, '_awaySince=0;window.CubbyToday.land();render()'); await sleep(200); const a = await see(p);
       await p.evaluate(TICK, 4); await run(p, 'render()'); await sleep(250); const r = await see(p);
@@ -623,6 +634,8 @@ const COPIES = [
   ['the greeting follows the clock under her eyes', I, 'const greet = meGreeting(td ? todayAt() : 0);', 'const greet = meGreeting(0);', 'arrive'],
   ['arriving again leaves the top she last had', T, 'land: function () { _todayAt = 0; }', 'land: function () {}', 'arrive'],
   ['coming back to the app is never arriving', I, 'const landed = noteVisible() && todayOn();', 'const landed = noteVisible() && false;', 'arrive'],
+  ['a page drawn before anybody looked keeps the hour it was drawn in', I, 'var _unseenSince = document.hidden ? now() : 0;', 'var _unseenSince = 0;', 'arrive'],
+  ['her first look at a page drawn unseen is always arriving', I, 'const late = !!_unseenSince && (now()-_unseenSince) >= AWAY_MIN_GAP;', 'const late = !!_unseenSince;', 'arrive'],
   ['the line about today empties at midnight under her eyes', T, 'from=seen?Math.max(seen,at-86400000):dayStartMs(at);', 'from=seen?Math.max(seen,at-86400000):dayStartMs(t);', 'arrive'],
   ['the note and the wake-window line speak at once', T, "if(busy || hasSeen('tip_picturedoor') || !babyEvents().length) return '';", "if(hasSeen('tip_picturedoor') || !babyEvents().length) return '';", 'note'],
   ['the note stays away once a line has stood in its place', T, 'function movedLine(busy){\n  if(busy || ', 'var _noteGone=0;\nfunction movedLine(busy){\n  if(busy) _noteGone=1;\n  if(_noteGone || ', 'note'],

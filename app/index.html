@@ -4974,6 +4974,10 @@ function lastOpenKey(){ return 'cubby-last-open:'+quickUid(); }
    and coming back is not being away, and a night feed is. */
 var _awaySince = 0, _hiddenAt = 0;
 const AWAY_MIN_GAP = 20*60000;
+/* A page drawn while nobody was looking (a tab opened behind another, the app brought back in the background) has
+   waited since then. For Today that is being away: twenty minutes on, her first look at it is arriving. It was no
+   visit of hers, so the away line does not count from it: _awaySince stays as boot read it. */
+var _unseenSince = document.hidden ? now() : 0;
 function lastOpenAt(){
   try{ const v=+localStorage.getItem(lastOpenKey()); return v>0?v:0; }catch(e){ return 0; }
 }
@@ -4984,7 +4988,9 @@ function noteVisible(){   // true when she has really been away, which is arrivi
   const back = !!_hiddenAt && (now()-_hiddenAt) >= AWAY_MIN_GAP;
   if(back) _awaySince = _hiddenAt;
   _hiddenAt = 0;
-  return back;
+  const late = !!_unseenSince && (now()-_unseenSince) >= AWAY_MIN_GAP;
+  _unseenSince = 0;
+  return back || late;
 }
 function awaySince(){ return _awaySince; }
 function awayRecap(){
