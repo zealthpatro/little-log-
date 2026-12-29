@@ -1135,11 +1135,11 @@ const APP_MUTANTS = [
 const TODAY_JS = 'app/today.js';
 const PILLS = "    <!--a:alerts-->\n    ${p.alerts}\n    <!--/a:alerts-->\n";
 const TODAY_MUTANTS = [
-  { id: 'T1', file: TODAY_JS, what: 'the pills drop below the day on Today', edits: [[PILLS + "    ${p.wake}${p.changed}${p.rhythm}${p.handover}\n    ${bosDay(b, p)}\n", "    ${p.wake}${p.changed}${p.rhythm}${p.handover}\n    ${bosDay(b, p)}\n" + PILLS]], run: { sections: ['D0'], only: ['H8'] }, want: ['D0.H8.frame'] },
+  { id: 'T1', file: TODAY_JS, what: 'the pills drop below the day on Today', edits: [[PILLS + "    ${p.wake}${movedLine(p.firstLine || p.wake)}${p.changed}${p.rhythm}${p.handover}\n    ${bosDay(b, p)}\n", "    ${p.wake}${movedLine(p.firstLine || p.wake)}${p.changed}${p.rhythm}${p.handover}\n    ${bosDay(b, p)}\n" + PILLS]], run: { sections: ['D0'], only: ['H8'] }, want: ['D0.H8.frame'] },
   { id: 'T2', file: TODAY_JS, what: 'the pills\' place is printed only on a day that has a pill', edits: [[PILLS, "    ${p.alerts?'<!--a:alerts-->'+p.alerts+'<!--/a:alerts-->':''}\n"]], run: { sections: ['D0'], only: ['H1', 'H8'] }, want: ['D0.H1.frame', 'D0.H1.read'], settledGreen: ['D0.H8.frame'] },
   { id: 'T3', file: TODAY_JS, what: 'the pills are printed with their place unmarked', edits: [[PILLS, "    ${p.alerts}\n"]], run: { sections: ['D0'], only: ['H8'] }, want: ['D0.H8.clean', 'D0.H8.frame', 'D0.H8.has-dose'] },
   { id: 'T4', file: TODAY_JS, what: 'a card is printed between the quick logs and the pills', edits: [["    ${p.quick}\n" + PILLS, "    ${p.quick}\n    <div class=\"promo\">Try Cubby Pro</div>\n" + PILLS]], run: { sections: ['D0'], only: ['H8'] }, want: ['D0.H8.frame'] },
-  { id: 'T5', file: TODAY_JS, what: 'the top slot drops below the quick logs on Today', edits: [["    ${p.top}\n    ${movedLine(p.firstLine || p.wake)}\n    ${p.quick}\n", "    ${movedLine(p.firstLine || p.wake)}\n    ${p.quick}\n    ${p.top}\n"]], run: { sections: ['D0'], only: ['H8'] }, want: ['D0.H8.frame'] },
+  { id: 'T5', file: TODAY_JS, what: 'the top slot drops below the quick logs on Today', edits: [["    ${p.top}\n    ${p.quick}\n", "    ${p.quick}\n    ${p.top}\n"]], run: { sections: ['D0'], only: ['H8'] }, want: ['D0.H8.frame'] },
   { id: 'T6', what: 'Today is not told what came in while she was away', edits: [["handoff:away,", "handoff:'',"]], run: { sections: ['D0'], only: ['H4'] }, want: ['D0.H4.says-away'] },
 ];
 /* Which mutants this run sees red. Today's run: every one of the app's that Today can see, Today's own, the reader's and the

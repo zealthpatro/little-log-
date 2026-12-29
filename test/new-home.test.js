@@ -18,7 +18,8 @@
  *            none on a short page (under 720 high), by the height she arrived with
  *   hours    one pinned day, each of its four parts on purpose: what the top says, and every gap of every state on the contract
  *   arrive   the top is chosen when she arrives (the app opened, back from another tab, back after twenty minutes), never by a repaint
- *   note     one note at a time: the note about the picture stands aside for a line, is never lost, and holds a line back while it is up
+ *   note     one note at a time, in one place: the note about the picture and the wake-window line take turns under the quick logs, and no tile moves
+ *   tiles    what is whole above the bar when she opens it, at night and in the morning, on a 390 x 844 phone and a 375 x 667 one
  *   fit      320 and 390, light and Night, large text: nothing runs off the side, every new button is a finger wide
  *
  *   node test/new-home.test.js [<base url of this tree's server>] [--self-test]     ONLY=side,nap
@@ -30,7 +31,7 @@
 const fs = require('fs'), path = require('path');
 const puppeteer = require('puppeteer-core');
 const { downloadBehavior } = require('../tools/gate_downloads.js');
-const { tapEl } = require('./helpers/real-tap.js');
+const { tapEl, tapAt } = require('./helpers/real-tap.js');
 const { code: GAPS, offContract } = require('../tools/stack_contract.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BASE = process.argv.slice(2).find((a) => /^http/.test(a)) || 'http://localhost:8080';
@@ -92,8 +93,8 @@ function runner(browser, broken) {
   const text = (p, sel) => p.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.innerText.replace(/\s+/g, ' ').trim()).join(' | '), sel);
   const run = (p, js) => p.evaluate((j) => { (0, eval)(j); }, js);
   const bar = (p) => text(p, '.nav-btn');
-  /* She has answered the note about the picture. Until she has, it is up on every Today here (section note is about it),
-     and while it is up a wake-window line waits for her next arrival: the rows about that line are for her who has. */
+  /* She has answered the note about the picture. Until she has, it is up on every Today here that has no other line of its
+     shape (section note is about the two): the rows that count such lines are for her who has. */
   const KNOWS = { tip_picturedoor: 1 };
   // The page's clock moved on by so many minutes, on top of where it stands. A repaint is asked for separately.
   const TICK = (mins) => { const R = Date, sh = mins * 60000; function F(...a) { return a.length ? new R(...a) : new R(R.now() + sh); } F.prototype = R.prototype; F.now = () => R.now() + sh; F.parse = R.parse; F.UTC = R.UTC; window.Date = F; };
@@ -268,8 +269,13 @@ function runner(browser, broken) {
           sc.scrollTop += q(L + ' button').top + q(L + ' button').height / 2 - (f.top + f.height / 2); const b = q(L + ' button'); return { level: Math.abs(b.top + b.height / 2 - f.top - f.height / 2) < 30, apart: Math.round(f.left - b.right), tall: Math.round(b.height), wide: Math.round(b.width) }; });
         await sleep(150); const hit = await tapEl(p, '[data-tip="picturedoor"] button'); await sleep(250);
         ok(`${width}: beside the + button, "Got it" is free of it, a finger tall, and closes the line`, g.level && g.apart > 8 && g.tall >= 44 && hit && hit.own && !(await p.$('[data-tip="picturedoor"]')), { g, hit }); await p.done(); }
-      const p = await open({}); const o = await p.evaluate(() => { const y = (s) => { const e = document.querySelector(s); return e ? Math.round(e.getBoundingClientRect().top + document.querySelector('#scroll').scrollTop) : -1; }; return { line: y('[data-tip="picturedoor"]'), quick: y('.actions') }; });
-      ok('the line about Settings stands above the quick logs', o.line > 0 && o.line < o.quick, o);
+      /* Where the line about Settings stands. On 25 Dec (0a087383) it went above the quick logs, so that she met it on arriving.
+         There it cost her the tiles: with three rows in the answer, at night, the fifth went behind the bar on a 390 x 844 phone
+         and more than half of Feed and Sleep on a 375 x 667 one (section tiles measures both). So since 29 Dec it stands under
+         them, in the wake-window line's place: the tiles first at 3am, the note on her first scroll, until she answers it. */
+      const p = await open({}); const o = await p.evaluate(() => { const sc = document.querySelector('#scroll'), y = (s, end) => { const e = sc.querySelector(s); return e ? Math.round(e.getBoundingClientRect()[end] + sc.scrollTop) : -1; };
+        return { tiles: y('.actions', 'bottom'), line: y('[data-tip="picturedoor"]', 'top'), day: y('.td-day', 'top') }; });
+      ok('the line about Settings stands under the quick logs and above the day', o.tiles > 0 && o.line >= o.tiles && o.day > o.line, o);
       await run(p, `state.photos=[{id:'p1',photoId:'x1',babyId:'b1',createdAt:now()}];photoSrc=()=>'/app/icons/icon-192.png';render()`); ok('with a photo, the slideshow', !!(await p.$('.home-answer .hero .hero-slide'))); await p.done();
     },
     async doors() {
@@ -438,35 +444,65 @@ function runner(browser, broken) {
       await run(p, "go('log')"); await run(p, "go('home')"); await sleep(250); const next = await see(p);
       ok('arrive: the new day begins when she arrives in it', !next.hand, next); await p.done();
     },
-    /* One note on Today at a time. The note about the picture stands aside while the wake-window line is up, and for the rest
-       of that visit, so nothing steps in above the tiles under her thumb. Standing aside is not being seen: it is there the
-       next time she arrives, until she answers it. And while it is up, a wake-window line waits for her next arrival too. */
+    /* One note on Today at a time, in one place. The note about the picture stands under the quick logs, where the wake-window
+       line stands, and the two take turns: while that line is up the note is not drawn, and when it goes the note is back,
+       until she answers it. Nothing is kept of whose turn it was, and no tile moves when the turn changes. */
     async note() {
       const naps = () => { const o = []; for (let d = 1; d < 13; d++) [8, 11, 15].forEach((h) => o.push(nap(at(h, 40 + d % 9, d), at(h + 1, 20, d)))); return o; };
       const AWAY = { 'cubby-rhythm-hidden-local': '1' };   // the rhythm card put away earlier: the wake-window line has its place
-      const see = (p) => p.evaluate(() => ({ lines: [...document.querySelectorAll('#scroll .ww-line')].map((e) => e.dataset.tip || 'wake').join(), card: !!document.querySelector('#scroll .rh-card'),
-        feed: Math.round(document.querySelector('#scroll .actions .action').getBoundingClientRect().top), answered: hasSeen('tip_picturedoor') }));
+      const see = (p) => p.evaluate(() => { const tiles = document.querySelector('#scroll .actions').getBoundingClientRect().bottom, L = [...document.querySelectorAll('#scroll .ww-line')];
+        return { lines: L.map((e) => e.dataset.tip || 'wake').join(), under: L.every((e) => e.getBoundingClientRect().top >= tiles), card: !!document.querySelector('#scroll .rh-card'),
+          feed: Math.round(document.querySelector('#scroll .actions .action').getBoundingClientRect().top), answered: hasSeen('tip_picturedoor') }; });
       const again = async (p) => { await run(p, "go('log')"); await run(p, "go('home')"); await sleep(250); return see(p); };
-      let p = await open({ state: family({ events: day().concat(naps()) }), store: AWAY }), r = await see(p);
-      ok('note: where the wake-window line is up, the note about the picture stands aside: one line, not two', r.lines === 'wake' && !r.answered, r);
-      await run(p, 'hideWakeWindow()'); await sleep(200); r = await see(p);
-      ok('note: the line closed, nothing steps into its place under her thumb', r.lines === '' && !r.answered, r);
-      r = await again(p); const y = await p.evaluate(() => ['.ww-line', '.actions'].map((s) => Math.round(document.querySelector('#scroll ' + s).getBoundingClientRect().top)));
-      ok('note: the next time she arrives it is there, above the quick log: it stood aside, it was not lost', r.lines === 'picturedoor' && !r.answered && y[0] < y[1], { r, y });
-      await p.evaluate(() => document.querySelector('#scroll .ww-line .sec-act').scrollIntoView({ block: 'center' })); await sleep(150); await tapEl(p, '#scroll .ww-line .sec-act'); await sleep(250); r = await see(p); const later = await again(p);
+      const still = (a, r) => Math.abs(r.feed - a.feed) <= 1, show = (p, sel) => p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center' }), sel).then(() => sleep(150));
+      let p = await open({ state: family({ events: day().concat(naps()) }), store: AWAY }), a = await see(p), r;
+      ok('note: where the wake-window line is up, the note about the picture stands aside: one line, not two, under the quick logs', a.lines === 'wake' && a.under && !a.answered, a);
+      // She closes the line by finger, and a tired thumb taps the same place once more.
+      await show(p, '#scroll .ww-line .ww-x'); a = await see(p); const x = await tapEl(p, '#scroll .ww-line .ww-x'); await sleep(250); r = await see(p);
+      ok('note: the line closed, the note has the place: it stood aside, it was not lost', !!x && x.own && r.lines === 'picturedoor' && r.under && !r.answered, { x, r });
+      ok('note: and no tile has moved', still(a, r), { a, r });
+      if (x) await tapAt(p, x.x, x.y); await sleep(250); r = await see(p);
+      ok('note: a second tap where the × was answers nothing: Got it stands at the other end', r.lines === 'picturedoor' && !r.answered, r);
+      r = await again(p); ok('note: it is there the next time she arrives too', r.lines === 'picturedoor' && r.under && !r.answered, r);
+      if (await p.$('#scroll .ww-line .sec-act')) { await show(p, '#scroll .ww-line .sec-act'); await tapEl(p, '#scroll .ww-line .sec-act'); await sleep(250); } r = await see(p); const later = await again(p);
       ok('note: Got it answers it, for good', r.lines === '' && r.answered && later.lines === '', { r, later }); await p.done();
       // The other way round: the note is up first (the rhythm card has the line's place), then she puts the card away.
-      p = await open({ state: family({ events: day().concat(naps()) }) }); let a = await see(p);
-      ok('(note: with the rhythm card up, the note is the one line there)', a.lines === 'picturedoor' && a.card, a);
+      p = await open({ state: family({ events: day().concat(naps()) }) }); a = await see(p);
+      ok('(note: with the rhythm card up, the note is the one line there, under the quick logs)', a.lines === 'picturedoor' && a.under && a.card, a);
       await run(p, 'hideRhythm()'); await sleep(200); r = await see(p);
-      ok('note: while it is up the wake-window line waits: the note stays, and the tiles stay where they were', r.lines === 'picturedoor' && !r.card && Math.abs(r.feed - a.feed) <= 1, { a, r });
-      r = await again(p); ok('note: the line has its turn when she next arrives, the note aside and still not answered', r.lines === 'wake' && !r.answered, r); await p.done();
+      ok('note: the card put away, the wake-window line has the place and the note stands aside, not answered', r.lines === 'wake' && r.under && !r.card && !r.answered, r);
+      ok('note: and the tiles are where they were', still(a, r), { a, r }); await p.done();
       // And by the clock alone: Bo woke ten minutes ago, which is too soon for the line. A quarter of an hour on it is due.
       p = await open({ state: family({ events: [nap(at(12, 45), at(14, 3))].concat(naps()) }), store: AWAY }); a = await see(p);
-      ok('(note: ten minutes after waking there is no line yet, and the note is up)', a.lines === 'picturedoor', a);
+      ok('(note: ten minutes after waking there is no line yet, and the note is up)', a.lines === 'picturedoor' && a.under, a);
       await p.evaluate(TICK, 15); await run(p, 'render()'); await sleep(200); r = await see(p);
-      ok('note: a line the clock brings waits as well: nothing moves above the tiles while she is looking', r.lines === 'picturedoor' && Math.abs(r.feed - a.feed) <= 1, { a, r });
-      r = await again(p); ok('note: and it is there when she next arrives', r.lines === 'wake' && !r.answered, r); await p.done();
+      ok('note: a line the clock brings takes the place as well, and nothing moves above it while she is looking', r.lines === 'wake' && r.under && !r.answered && still(a, r), { a, r }); await p.done();
+    },
+    /* What is whole above the bar when she opens Today, which at 3am is all she came for. Measured on GitHub on 29 Dec 2026
+       (try run 5, in ~/cubby-reports/design/new-home/night-tiles-29dec): the bar begins 746 down a 390 x 844 phone and 569 down
+       a 375 x 667 one; the tiles stand in rows of two, 100 high, the fifth alone and 76. With three rows in the answer the
+       fifth ends 34 above the bar on the tall phone, and Feed and Sleep 54 above it on the short one. The note about the
+       picture costs them nothing where it stands now; above them it was 111 (the fifth behind the bar, 43 of Feed's 100
+       left). In the morning the painting takes the fifth on the tall phone, which is accepted (CEO, 29 Dec): four whole.
+       The short one has no painting (SCENE_MIN_HIGH), so its morning is its night. */
+    async tiles() {
+      const PX = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==';
+      const fam = (T) => family({ babies: [Object.assign({}, family().babies[0], { birth: T - 96 * D })], photos: [0, 1, 2].map((i) => ({ id: 'ph' + i, babyId: 'b1', photoId: 'p' + i, at: T - i * D })),
+        events: [bottle(T - 152 * M, 110), nappy(T - 137 * M, 'wet'), nap(T - 302 * M, T - 162 * M), nurse(T - 26 * H, 'left'), nappy(T - 27 * H, 'both')] });
+      /* The page as it was measured: one parent, nothing switched by config/app, every first-days card answered, so that only
+         the greeting and the answer stand above the quick logs. The note about the picture is NOT answered. */
+      const QUIET = { one: true, code: true, seen: { health: 1, welcome: 1, install: 1, leftnote: 1, gs: 1 },
+        store: { 'cubby-prompts:local': JSON.stringify({ first_log_invite: { done: 1, day: 'answered' } }), 'little-log-photos-v1': JSON.stringify({ p0: PX, p1: PX, p2: PX }) } };
+      const read = (p) => p.evaluate(() => { const q = (s) => document.querySelector('#scroll ' + s), all = (s) => [...document.querySelectorAll('#scroll ' + s)], head = q('.actions') && q('.actions').previousElementSibling;
+        return { bar: Math.round(document.querySelector('.nav').getBoundingClientRect().top), tiles: all('.actions .action').map((b) => [(b.querySelector('.label') || {}).textContent || '', Math.round(b.getBoundingClientRect().bottom)]),
+          rows: all('.td-answer .td-row').length, plain: !!head && head.previousElementSibling === q('.td-answer'), lines: all('.ww-line').map((e) => e.dataset.tip || 'wake').join(), scene: !!q('.td-scene'), greet: q('.td-greet').innerText.trim() }; });
+      for (const [name, width, height, h, m, want, scene] of [['390 x 844 at 03:12', 390, 844, 3, 12, 5, false], ['375 x 667 at 03:12', 375, 667, 3, 12, 2, false],
+        ['390 x 844 at 08:00', 390, 844, 8, 0, 4, true], ['375 x 667 at 08:00', 375, 667, 8, 0, 2, false]]) {
+        const T = clock(h, m), p = await open(Object.assign({ at: T, state: fam(T), width, height }, QUIET)), r = await read(p); await p.done();
+        ok(`(tiles, ${name}: the page that was measured: three rows in the answer, nothing between it and the quick logs, the note about the picture up, ${scene ? 'the painting beside the greeting' : 'no painting'})`,
+          r.rows === 3 && r.plain && r.lines === 'picturedoor' && r.scene === scene && r.tiles.length === 5, r);
+        ok(`tiles, ${name}: ${want === 5 ? 'all five are' : want === 4 ? 'the first four are' : 'Feed and Sleep are'} whole above the bar`, r.tiles.length === 5 && r.tiles.slice(0, want).every((t) => t[1] <= r.bar), r);
+      }
     },
     async fit() {
       const year = []; for (let d = 0; d < 365; d++) for (const h of [2, 6, 9, 11, 12, 13]) year.push(nappy(at(h, d % 50, d), 'wet'));
@@ -495,6 +531,9 @@ function runner(browser, broken) {
 
 /* [what is broken, file, from, to, the section that has to see it] */
 const T = 'app/today.js', I = 'app/index.html';
+/* Today's frame around the quick logs: the note about the picture under them, as it is, and above them, as it was from 25 Dec. */
+const NOTE_UNDER = '    ${p.quick}\n    <!--a:alerts-->\n    ${p.alerts}\n    <!--/a:alerts-->\n    ${p.wake}${movedLine(p.firstLine || p.wake)}${p.changed}';
+const NOTE_ABOVE = '    ${movedLine(p.firstLine || p.wake)}\n    ${p.quick}\n    <!--a:alerts-->\n    ${p.alerts}\n    <!--/a:alerts-->\n    ${p.wake}${p.changed}';
 const COPIES = [
   ['the new Today is off in the code', I, "'homeAnswer': 'all'", "'homeAnswer': 'off'", 'off'],
   ['config/app can no longer switch it off', I, 'const stage = (key in CFG.rollout) ? CFG.rollout[key] : ROLLOUT[key];', 'const stage = ROLLOUT[key];', 'off'],
@@ -504,7 +543,7 @@ const COPIES = [
   ['the hand-off line and the answer count every kind of entry', T, 'TODAY_TYPES[e.type] &&', '', 'today'],
   ['the hand-off line counts her own entries', T, 'todayEvents(b.id).filter(e=>e.time>=from && e.authorId && e.authorId!==me && ', 'todayEvents(b.id).filter(e=>e.time>=from && e.authorId && ', 'today'],
   ['her own dose is told to her as news', T, 'e.time<=t && e.authorId && e.authorId!==me && ', 'e.time<=t && e.authorId && ', 'today'],
-  ['the wake-window line stands beside the rhythm card', I, "const wwLine = rhCard ? '' : wakeWindowLine(td && todayNoteHolds());", 'const wwLine = wakeWindowLine(td && todayNoteHolds());', 'rhythm'],
+  ['the wake-window line stands beside the rhythm card', I, "const wwLine = rhCard ? '' : wakeWindowLine();", 'const wwLine = wakeWindowLine();', 'rhythm'],
   ['a medicine stands in her day', T, 'const TODAY_NOT_HERE={medicine:1,vaccine:1};', 'const TODAY_NOT_HERE={};', 'today'],
   ['nobody is told where the rest of the day is', T, 'all.length>evs.length?', 'false?', 'today'],
   ['the totals forget the sleep', T, "p.sleepMs?fmtDur(p.sleepMs):'0m'", "'0m'", 'today'],
@@ -531,7 +570,7 @@ const COPIES = [
   ['the consent and the coach mark are dropped', T, "    ${p.top}\n", '', 'kept'],
   ['the alerts are dropped', T, "    ${p.alerts}\n", '', 'kept'],
   ['notes are only there while one is unread', T, "    ${p.surfaceUp?'':p.surfaceCard}\n", '', 'kept'],
-  ['the line about Settings is under the quick logs', T, "    ${movedLine(p.firstLine || p.wake)}\n    ${p.quick}\n", "    ${p.quick}\n    ${movedLine(p.firstLine || p.wake)}\n", 'kept'],
+  ['the line about Settings stands above the quick logs again', T, NOTE_UNDER, NOTE_ABOVE, 'kept'],
   ['what else was logged goes unsaid', T, "if(!other.length) return '';", "return '';", 'today'],
   ['Today is not lit on its own pages', I, "||(td&&view==='log')", '', 'doors'],
   ['there is no way back from All days', I, "${todayOn()?allDaysBack():''}", '', 'doors'],
@@ -576,12 +615,16 @@ const COPIES = [
   ['the greeting stands 18 above what it introduces', I, '.td-top{display:flex;align-items:center;gap:16px;margin:0 0 12px;}', '.td-top{display:flex;align-items:center;gap:16px;margin:0 0 18px;}', 'hours'],
   ['the top is chosen again at every repaint', T, 'function todayAt(){ if(!_todayAt){ _todayAt=now(); _todayHigh=window.innerHeight||0; } return _todayAt; }', 'function todayAt(){ _todayHigh=window.innerHeight||0; return now(); }', 'arrive'],
   ['the greeting follows the clock under her eyes', I, 'const greet = meGreeting(td ? todayAt() : 0);', 'const greet = meGreeting(0);', 'arrive'],
-  ['arriving again leaves the top she last had', T, 'land: function () { _todayAt = 0; _todayNote = 0; }', 'land: function () {}', 'arrive'],
+  ['arriving again leaves the top she last had', T, 'land: function () { _todayAt = 0; }', 'land: function () {}', 'arrive'],
   ['coming back to the app is never arriving', I, 'const landed = noteVisible() && todayOn();', 'const landed = noteVisible() && false;', 'arrive'],
   ['the line about today empties at midnight under her eyes', T, 'from=seen?Math.max(seen,at-86400000):dayStartMs(at);', 'from=seen?Math.max(seen,at-86400000):dayStartMs(t);', 'arrive'],
-  ['the note and the wake-window line speak at once', T, '  if(busy) _todayNote=2;\n', '', 'note'],
-  ['the note steps in the moment the line goes', T, "  if(_todayNote===2) return '';\n", '', 'note'],
-  ['the wake-window line pushes the note out while she is looking', I, "  if(noteUp) return '';\n", '', 'note'],
+  ['the note and the wake-window line speak at once', T, "if(busy || hasSeen('tip_picturedoor') || !babyEvents().length) return '';", "if(hasSeen('tip_picturedoor') || !babyEvents().length) return '';", 'note'],
+  ['the note stays away once a line has stood in its place', T, 'function movedLine(busy){\n  if(busy || ', 'var _noteGone=0;\nfunction movedLine(busy){\n  if(busy) _noteGone=1;\n  if(_noteGone || ', 'note'],
+  ['the note closes at the right, where the wake-window line\'s × was', T, '<button class="sec-act" type="button" onclick="dismissTip(\'picturedoor\')">Got it</button>', '<button class="ww-x" type="button" onclick="dismissTip(\'picturedoor\')">×</button>', 'note'],
+  ['the note stands above the quick logs, so the tiles move when the line takes its turn', T, NOTE_UNDER, NOTE_ABOVE, 'note'],
+  ['the note stands above the quick logs and costs the tiles', T, NOTE_UNDER, NOTE_ABOVE, 'tiles'],
+  ['a short page has the painting, and half of Feed is behind the bar', T, 'if(busy || isNightHome(todayAt()) || todayShort()) return', 'if(busy || isNightHome(todayAt())) return', 'tiles'],
+  ['the painting is a fifth taller', I, 'aspect-ratio:6/5;object-fit:cover', 'aspect-ratio:1/1;object-fit:cover', 'tiles'],
   ['the same for both is said twice', T, 'said.length>1 && said.every(s=>s===said[0])', 'false', 'who'],
   ['a row runs off the side', I, '.td-what{min-width:0;', '.td-what{min-width:300px;', 'fit'],
 ];
