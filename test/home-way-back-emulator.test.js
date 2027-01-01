@@ -13,6 +13,14 @@
  *
  *   node test/home-way-back-emulator.test.js              (starts both emulators itself)
  *   node test/home-way-back-emulator.test.js --self-test  (also: three broken copies, each turns its own rows red)
+ * To read a row A that did not turn (none of these is a gate; they change what is watched, never what is asked):
+ *   --again=N      only row A, N times, each on a new family and a new phone; red when one of them did not turn
+ *   --settle=MS    her phone is left alone that long before the switch is turned
+ *   --exists       config/app is there before she opens, so the switch is a change and not a first write
+ *   --sdk-log      the database client's own debug lines are kept around the switch
+ *   --bare         nothing of this file stands between her phone and the database: no request is held, nothing is wrapped
+ *   --notes[=DIR]  everything that was seen, one file per run (without DIR: results/way-back under RUNNER_TEMP or the temp folder)
+ *   --as=NAME      the name of that file
  * Fictional family: Bo; Mia and Dan.
  */
 'use strict';
@@ -29,6 +37,10 @@ const PAGE_PROJECT = 'little-log-a9caa'; // the id app/firebase-init.js gives th
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const PW = 'emulator-only-pw-wayback';
 const SELF_TEST = process.argv.includes('--self-test');
+const ARG = (k) => { const a = process.argv.find((x) => x.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3) : ''; };
+const AGAIN = Number(ARG('again')) || 0, SETTLE = Number(ARG('settle')) || 0, AS = ARG('as') || 'way-back';
+const EXISTS = process.argv.includes('--exists'), SDK_LOG = process.argv.includes('--sdk-log'), BARE = process.argv.includes('--bare');
+const NOTES = process.argv.includes('--notes') ? path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'results', 'way-back') : ARG('notes');
 const RULES = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
 const DAY = 86400000;
 
@@ -43,7 +55,7 @@ if (!process.env.WAYBACK_INNER) {
   const javaBin = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin') : '/opt/homebrew/opt/openjdk/bin';
   try {
     execFileSync(path.join(__dirname, 'node_modules', '.bin', 'firebase'), ['emulators:exec', '--only', 'firestore,auth', '--project', EXEC_PROJECT,
-      '--config', path.join(scratch, 'firebase.json'), `node ${JSON.stringify(__filename)}${SELF_TEST ? ' --self-test' : ''}`],
+      '--config', path.join(scratch, 'firebase.json'), `node ${JSON.stringify(__filename)}${process.argv.slice(2).map((a) => ' ' + JSON.stringify(a)).join('')}`],
     { cwd: scratch, env: Object.assign({}, process.env, { WAYBACK_INNER: '1', PATH: javaBin + ':' + process.env.PATH }), stdio: 'inherit' });
   } catch (e) { process.exitCode = e.status || 1; }
   try { fs.rmSync(scratch, { recursive: true, force: true }); } catch (e) {}
@@ -70,6 +82,80 @@ const turn = async (to) => { const t0 = Date.now(); const r = to ? await fetch(D
 const setRules = async (content) => { const r = await fetch(`http://localhost:${FS_PORT}/emulator/v1/projects/${PAGE_PROJECT}:securityRules`, { method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules', content }] } }) }); if (!r.ok) throw new Error('rules ' + r.status); };
 const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
 
+/* The words between a phone and the database, in a few words each. A phone asks in the body of a request
+   (reqN___data__=<json>: a listener added, with or without the place it had reached, or stopped). The database answers
+   on one long answer, "<length>\n<json>" again and again: which listeners a piece of news is for, a document, a
+   listener brought up to date (CURRENT), a listener started again (RESET) or taken away (REMOVE). */
+const short = (n) => String(n || '').replace(/^projects\/[^/]+\/databases\/[^/]+\/documents\/?/, '') || '(all)';
+const askSays = (m) => {
+  if (m && m.addTarget) { const a = m.addTarget, of = a.documents ? (a.documents.documents || []).map(short).join(', ')
+    : a.query ? (short(a.query.parent) === '(all)' ? '' : short(a.query.parent) + '/') + ((((a.query.structuredQuery || {}).from || [])[0] || {}).collectionId || '?') : '?';
+    return 'listen ' + a.targetId + ' to ' + of + (a.resumeToken ? ', from where it was' : a.readTime ? ', from a time' : ''); }
+  if (m && m.removeTarget !== undefined) return 'stop listening ' + m.removeTarget;
+  return JSON.stringify(m === undefined ? null : m).slice(0, 90);
+};
+const downSays = (m) => {
+  if (!m || typeof m !== 'object') return JSON.stringify(m === undefined ? null : m).slice(0, 60);
+  if (m.targetChange) { const c = m.targetChange; return 'listeners ' + JSON.stringify(c.targetIds || []) + ' ' + (c.targetChangeType || 'NO_CHANGE') + (c.cause ? ' because ' + JSON.stringify(c.cause).slice(0, 90) : ''); }
+  if (m.documentChange) { const d = m.documentChange, doc = d.document || {}, to = ((((doc.fields || {}).rollout || {}).mapValue || {}).fields || {}).homeAnswer;
+    return 'document ' + short(doc.name) + (to ? ' homeAnswer=' + to.stringValue : '') + ' for ' + JSON.stringify(d.targetIds || []) + (d.removedTargetIds && d.removedTargetIds.length ? ', out of ' + JSON.stringify(d.removedTargetIds) : ''); }
+  if (m.documentDelete) return 'no document ' + short(m.documentDelete.document) + ', out of ' + JSON.stringify(m.documentDelete.removedTargetIds || []);
+  if (m.documentRemove) return 'document ' + short(m.documentRemove.document) + ' out of ' + JSON.stringify(m.documentRemove.removedTargetIds || []);
+  if (m.filter) return 'a count for listener ' + m.filter.targetId + ': ' + (m.filter.count || 0);
+  return JSON.stringify(m).slice(0, 90);
+};
+const upSays = (body) => { const out = []; let p; try { p = new URLSearchParams(String(body || '')); } catch (e) { return out; }
+  for (const [k, v] of p) { if (!/^req\d+___data__$/.test(k)) continue; let m; try { m = JSON.parse(v); } catch (e) { out.push('(unread)'); continue; } out.push(askSays(m)); }
+  return out; };
+// Whole frames out of what has arrived so far; what is left over waits for its next piece. null: a frame that did not read.
+const frames = (buf) => { const out = []; let rest = buf;
+  for (;;) { const nl = rest.indexOf('\n'); if (nl < 0) break; const n = Number(rest.slice(0, nl));
+    if (!(n > 0) || nl > 9) { out.push(null); rest = ''; break; }
+    if (rest.length - nl - 1 < n) break;
+    let j = null; try { j = JSON.parse(rest.slice(nl + 1, nl + 1 + n)); } catch (e) {} out.push(j); rest = rest.slice(nl + 1 + n); }
+  return { out, rest }; };
+const framesSay = (out) => { const says = [];
+  out.forEach((arr) => { if (!Array.isArray(arr)) { says.push('(unread)'); return; }
+    arr.forEach((one) => { const body = Array.isArray(one) && one.length === 2 ? one[1] : one; (Array.isArray(body) ? body : [body]).forEach((m) => says.push(typeof m === 'string' ? '(' + m + ')' : downSays(m))); }); });
+  return says; };
+/* What went between a phone and the database, and when (P.__net): each request; what the phone asked in it; each piece
+   of an answer, with the words in it where the browser hands them over (a listener's news is one more piece of a long
+   answer). Read from the browser's own record of the request and the answer: the page's copy is not touched. */
+const overhear = async (P, port) => {
+  P.__stream = {};
+  const cdp = await P.createCDPSession(); await cdp.send('Network.enable');
+  const q = (u, k) => (u.match(new RegExp('[?&]' + k + '=([^&]*)')) || [])[1];
+  const kind = (u) => (/\/Listen\/channel/.test(u) ? 'listen' : /\/Write\/channel/.test(u) ? 'write' : 'other')
+    + (q(u, 'RID') ? (q(u, 'RID') === 'rpc' ? ' down' : ' up') + (q(u, 'SID') ? ' #' + q(u, 'SID').slice(-4) : ' (opening)') + (q(u, 'CI') ? ' CI=' + q(u, 'CI') : '') : '');
+  const note = (id, ev, more) => P.__net.push(Object.assign({ t: Date.now(), ev, id, what: P.__what[id] }, more));
+  const heard = (id, b64, kept) => { const st = P.__stream[id], bytes = Buffer.from(b64, 'base64'), text = st.dec.decode(bytes, { stream: true });
+    st.rest += text; const f = frames(st.rest); st.rest = f.rest; const says = framesSay(f.out).join('; ');
+    note(id, 'piece', Object.assign({ bytes: bytes.length, says, cfg: /config\/app/.test(says) || /documents\/config\/app/.test(text) }, kept ? { kept: true } : {})); };
+  cdp.on('Network.requestWillBeSent', (e) => {
+    if (e.request.url.indexOf(':' + port + '/') < 0) return;
+    P.__what[e.requestId] = kind(e.request.url); note(e.requestId, 'sent');
+    if (!/^listen up/.test(P.__what[e.requestId])) return;
+    const t = Date.now(), id = e.requestId, read = (body) => { const says = upSays(body); if (says.length) P.__net.push({ t, ev: 'asked', id, what: P.__what[id], says: says.join('; ') }); };
+    if (typeof e.request.postData === 'string') read(e.request.postData);
+    else if (e.request.hasPostData) cdp.send('Network.getRequestPostData', { requestId: id }).then((r) => read(r && r.postData), () => {});
+  });
+  cdp.on('Network.responseReceived', (e) => {
+    const id = e.requestId; if (!P.__what[id]) return; note(id, 'answered', { status: e.response && e.response.status });
+    if (!/^listen down/.test(P.__what[id])) return;
+    // From here on each piece of this answer comes with its words; what had arrived before comes first, then what waited.
+    const st = P.__stream[id] = { dec: new TextDecoder('utf-8'), rest: '', ready: false, wait: [] };
+    cdp.send('Network.streamResourceContent', { requestId: id }).then((r) => { if (r && r.bufferedData) heard(id, r.bufferedData, true); st.ready = true; st.wait.splice(0).forEach((d) => heard(id, d)); },
+      (err) => { st.off = true; note(id, 'unread', { why: String(err && err.message).slice(0, 100) }); });
+  });
+  cdp.on('Network.dataReceived', (e) => { const id = e.requestId, st = P.__stream[id]; if (!P.__what[id]) return;
+    if (e.data && st && !st.off) { if (st.ready) heard(id, e.data); else st.wait.push(e.data); } else if (!st || st.off) note(id, 'piece', { bytes: e.dataLength }); });
+  for (const [name, ev] of [['Network.loadingFinished', 'ended'], ['Network.loadingFailed', 'failed']]) cdp.on(name, (e) => { if (P.__what[e.requestId]) note(e.requestId, ev, e.errorText ? { why: e.errorText } : {}); });
+};
+const late = [];   // what a row that did not turn has to say: printed last, where a runner's excerpt of a red gate still carries it
+const seen = [];   // every turn of the switch that was read, for the notes
+const tell = (row, tl, k) => { const near = tl.filter((l) => { const n = parseInt(l, 10); return n >= -450 && n <= 700; });
+  late.push(`${row}: ${tl.length} things seen from 1.5 s before the write to 3 s after; those nearest it:`, ...(near.length ? near : tl).slice(0, 13).map((l) => '  ' + l), '  what got the switch to her phone after all: ' + JSON.stringify(k)); };
+
 (async () => {
   console.log('\nToday and its bar, switched off again through config/app; real client, real rules\n');
   const serve = spawn('node', [path.join(ROOT, 'tools', 'serve.js')], { stdio: 'ignore', env: Object.assign({}, process.env, { PORT: String(WEB_PORT) }) });
@@ -84,24 +170,18 @@ const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
     args: ['--no-sandbox', '--disable-gpu', '--disable-features=LocalNetworkAccessChecks', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1',
       '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
 
-  const run = async (tag, copy) => {
+  const run = async (tag, copy, onlyA) => {
     // A phone. down: opened with the database out of reach from its first request, so nothing of it is ever connected.
     const page = async (ctx, down) => {
       ctx = ctx || await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
-      const P = await ctx.newPage(); P.__down = !!down; P.__errs = []; P.__refused = 0;
+      const P = await ctx.newPage(); P.__down = !!down; P.__errs = []; P.__refused = 0; P.__net = []; P.__what = {}; P.__sdk = [];
       P.on('pageerror', (e) => P.__errs.push(String(e.message).slice(0, 200)));
-      /* What went between this phone and the database, and when: each request, and each piece of an answer as it
-         arrives (a listener's news is one more piece of a long answer). Kept for the lines under rows A and B. */
-      P.__net = []; P.__what = {};
-      const cdp = await P.createCDPSession(); await cdp.send('Network.enable');
-      const kind = (u) => { const q = (k) => (u.match(new RegExp('[?&]' + k + '=([^&]*)')) || [])[1];
-        return (/\/Listen\/channel/.test(u) ? 'listen' : /\/Write\/channel/.test(u) ? 'write' : 'other') + (q('RID') ? (q('RID') === 'rpc' ? ' down' : ' up') + (q('CI') ? ' CI=' + q('CI') : '') : ''); };
-      cdp.on('Network.requestWillBeSent', (e) => { if (e.request.url.indexOf(':' + FS_PORT + '/') < 0) return; P.__what[e.requestId] = kind(e.request.url); P.__net.push({ t: Date.now(), ev: 'sent', id: e.requestId, what: P.__what[e.requestId] }); });
-      for (const [name, ev] of [['Network.responseReceived', 'answered'], ['Network.dataReceived', 'piece'], ['Network.loadingFinished', 'ended'], ['Network.loadingFailed', 'failed']])
-        cdp.on(name, (e) => { if (P.__what[e.requestId]) P.__net.push({ t: Date.now(), ev, id: e.requestId, what: P.__what[e.requestId], why: e.errorText }); });
-      await P.setRequestInterception(true);
+      if (SDK_LOG) P.on('console', (m) => { const s = m.text(); if (s.indexOf('@firebase/firestore') < 0) return;
+        P.__sdk.push({ t: Date.now(), s: s.replace(/^\[[^\]]*\]\s*@firebase\/firestore:\s*(Firestore \([^)]*\):\s*)?/, '').slice(0, 260) }); if (P.__sdk.length > 8000) P.__sdk.splice(0, 3000); });
+      // What went between this phone and the database, and when: kept for the lines under rows A and B (overhear, above).
+      if (!BARE) { await overhear(P, FS_PORT); await P.setRequestInterception(true); }
       await P.setBypassServiceWorker(true);   // a second open would be answered from the app's cache, not with the copy a row hands it
-      P.on('request', (rq) => {
+      if (!BARE) P.on('request', (rq) => {
         const u = rq.url();
         if (P.__down && u.indexOf(':' + FS_PORT + '/') >= 0) { P.__refused++; return rq.abort('internetdisconnected'); }
         if (copy && copy.page && /\/app\/(index\.html)?(\?|$)/.test(u)) return rq.respond({ status: 200, contentType: 'text/html; charset=utf-8', body: copy.page });
@@ -110,15 +190,20 @@ const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
       });
       /* __atParse: what the page answers when its own scripts have run and none of the deferred ones has (the database's
          SDK, app/firebase-init.js and app/store-firebase.js are all deferred). An answer there is the phone's own kept copy. */
-      await P.evaluateOnNewDocument((down) => { window.__netDown = down; const d = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
+      if (!BARE) await P.evaluateOnNewDocument((down, sdkLog) => { window.__netDown = down; const d = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
         Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get() { return window.__netDown ? false : d.get.call(this); } });
         document.addEventListener('readystatechange', () => { if (document.readyState === 'interactive' && window.__atParse === undefined) window.__atParse = typeof rolloutOn === 'function' ? rolloutOn('homeAnswer') : 'none'; });
-        /* __cfg: when this phone's own listener on config/app asked, what it was told and when, and whether it was
-           refused. __bar: when its bar changed. The listener is wrapped as the database's code arrives (a script's
-           load event comes before the next deferred script runs), so the app's own code cannot listen first. */
+        /* __cfg: when this phone's own listener on config/app asked, what it was told and when, whether it was
+           refused, and whether anything stopped it (and from where); beside it, each time her sign-in handed out a
+           token and each time her page went offline, online or out of sight. __bar: when its bar changed. The
+           listener is wrapped as the database's code arrives (a script's load event comes before the next deferred
+           script runs), so the app's own code cannot listen first. */
         window.__cfg = []; window.__bar = [];
+        for (const n of ['online', 'offline', 'pagehide', 'pageshow', 'freeze', 'resume']) window.addEventListener(n, () => window.__cfg.push({ t: Date.now(), k: 'page', what: n }), true);
+        document.addEventListener('visibilitychange', () => window.__cfg.push({ t: Date.now(), k: 'page', what: document.visibilityState }), true);
         document.addEventListener('load', (e) => {
           const el = e.target; if (!el || el.tagName !== 'SCRIPT' || !/firebase-firestore-compat/.test(el.src || '')) return;
+          if (sdkLog) { try { firebase.firestore.setLogLevel('debug'); } catch (err) { window.__cfg.push({ t: Date.now(), k: 'no debug lines' }); } }
           const C = window.firebase && firebase.firestore && firebase.firestore.DocumentReference, real = C && C.prototype && C.prototype.onSnapshot;
           if (typeof real !== 'function') { window.__cfg.push({ t: Date.now(), k: 'not wrapped' }); return; }
           C.prototype.onSnapshot = function (...a) {
@@ -127,15 +212,20 @@ const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
             const wrap = (f, k) => typeof f !== 'function' ? f : function (x) {
               window.__cfg.push(k === 'told' ? { t: Date.now(), k, to: x.exists ? ((x.data().rollout || {}).homeAnswer || 'other') : null, own: !!(x.metadata && x.metadata.fromCache) } : { t: Date.now(), k, code: String(x && x.code) });
               return f.apply(this, arguments); };
-            return real.call(this, wrap(a[0], 'told'), wrap(a[1], 'refused'));
+            const stop = real.call(this, wrap(a[0], 'told'), wrap(a[1], 'refused'));
+            return typeof stop !== 'function' ? stop : function () {
+              window.__cfg.push({ t: Date.now(), k: 'stopped', by: String(new Error().stack || '').split('\n').slice(2, 5).map((l) => l.trim().slice(0, 80)).join(' < ') });
+              return stop.apply(this, arguments); };
           };
         }, true);
         let bar = null; setInterval(() => { const b = [...document.querySelectorAll('.nav-btn')].map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim()).join(' | '); if (b !== bar) { bar = b; window.__bar.push({ t: Date.now(), bar: b }); } }, 50);
-      }, !!down);
+      }, !!down, SDK_LOG);
       await P.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
       // cfgcache=1: this boot reads the answer the phone kept, as every real boot does (a gate boot leaves it unread otherwise).
       await P.goto(`http://localhost:${WEB_PORT}/app/?fsemu=${FS_PORT}&authemu=${AUTH_PORT}&cfgcache=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
       await P.waitForFunction(() => !!(window.LL && window.LL.auth && window.LL.auth.signInWithEmailAndPassword), { timeout: 30000 });
+      // Each token her sign-in hands out: the database's client takes its connection down and up again at every one.
+      if (!BARE) await P.evaluate(() => { try { window.LL.auth.onIdTokenChanged((u) => window.__cfg.push({ t: Date.now(), k: 'token', who: u ? 'signed in' : 'signed out' })); } catch (e) { window.__cfg.push({ t: Date.now(), k: 'token', who: 'not watched' }); } });
       return P;
     };
     const signIn = (P, mail) => P.evaluate((e, p) => window.LL.auth.signInWithEmailAndPassword(e, p).then(() => true), mail, PW);
@@ -145,34 +235,52 @@ const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
       today: !!document.querySelector('.home-answer'), on: typeof rolloutOn === 'function' ? rolloutOn('homeAnswer') : null, kept: localStorage.getItem('cubby-config-v1'), same: window.__same || 0 }));
     const shows = (P, bar, ms) => until(async () => (await looks(P)).bar === bar, ms);
     /* Where the last turn of the switch was, and when, in ms after its write was sent: in the database, on the wire to
-       this phone (the first piece on its listen channel after the write), at the phone's own listener, on its bar.
-       "not yet" is a thing that has not happened. */
+       this phone (the first piece on its listen channel after the write that names config/app; where the pieces could
+       not be read, the first piece of any kind), at the phone's own listener, on its bar. "not yet" is a thing that
+       has not happened. */
     const trail = async (P) => {
       const s = switched, x = await P.evaluate(() => ({ cfg: window.__cfg || [], bar: window.__bar || [] })).catch(() => ({ cfg: [], bar: [] }));
       const at = (e) => e ? (e.t >= s.t0 ? '+' : '') + (e.t - s.t0) + ' ms' : 'not yet';
-      const wire = P.__net.find((e) => e.ev === 'piece' && /^listen/.test(e.what) && e.t >= s.t0);
+      const after = P.__net.filter((e) => e.ev === 'piece' && /^listen down/.test(e.what || '') && e.t >= s.t0), read = P.__net.some((e) => e.ev === 'piece' && e.says !== undefined);
+      const wire = read ? after.find((e) => e.cfg) : after[0], one = x.cfg.find((e) => e.k === 'told');
       const told = x.cfg.find((e) => e.k === 'told' && e.t >= s.t0 && e.to === s.to), bar = x.bar.find((e) => e.t >= s.t0);
-      return { x, line: `(ms after the write was sent) the database had it +${s.t1 - s.t0}; on the wire to her phone ${at(wire)}; at her phone's listener ${at(told)}; on her bar ${at(bar)}`
-        + `. Her listener had asked ${at(x.cfg.find((e) => e.k === 'asked'))} and was first told ${at(x.cfg.find((e) => e.k === 'told'))}` };
+      return { x, line: `(ms after the write was sent) the database had it +${s.t1 - s.t0}; on the wire to her phone ${at(wire)}${read ? '' : ' (a piece, unread)'}; at her phone's listener ${at(told)}; on her bar ${at(bar)}`
+        + `. Her listener had asked ${at(x.cfg.find((e) => e.k === 'asked'))} and was first told ${at(one)}${one ? ' (' + JSON.stringify(one.to) + (one.own ? ", the phone's own copy" : ', from the database') + ')' : ''}` };
     };
-    /* An open phone that did not turn in its time. Says where the switch stopped, asks the database again past the
-       listener, then waits 70 s more to see whether it comes by itself, and when: a red row here is read, not run again. */
-    const why = async (P, bar) => {
-      const s = switched, rel = (t) => (t >= s.t0 ? '+' : '') + (t - s.t0), t = await trail(P);
-      console.log('       where it stopped (ms after the write was sent):');
-      console.log('         her listener on config/app: ' + (t.x.cfg.map((e) => rel(e.t) + ' ' + e.k + (e.k === 'told' ? ' ' + JSON.stringify(e.to) + (e.own ? ' from the phone\'s own copy' : '') : e.code ? ' ' + e.code : '')).join(', ') || 'never asked'));
-      const reqs = {}; P.__net.filter((e) => /^listen/.test(e.what)).forEach((e) => { (reqs[e.id] || (reqs[e.id] = { what: e.what, ev: [] })).ev.push(e); });
-      Object.values(reqs).slice(-8).forEach((r) => { const d = r.ev.filter((e) => e.ev === 'piece');
-        console.log('         ' + r.what + ': ' + r.ev.filter((e) => e.ev !== 'piece').map((e) => e.ev + ' ' + rel(e.t) + (e.why ? ' ' + e.why : '')).join(', ') + '; ' + d.length + ' pieces' + (d.length ? ', the last ' + rel(d[d.length - 1].t) : '')); });
-      // Asked of the database by her phone's sign-in, past the listener and past the database's client: is the answer there for her?
-      const rest = await P.evaluate((url) => { const t0 = Date.now(); return window.LL.auth.currentUser.getIdToken().then((tok) => fetch(url, { headers: { authorization: 'Bearer ' + tok } }))
-        .then((r) => r.json().then((j) => ({ status: r.status, to: (((((j.fields || {}).rollout || {}).mapValue || {}).fields || {}).homeAnswer || {}).stringValue || null, ms: Date.now() - t0 })), (e) => ({ failed: String(e && e.message).slice(0, 80), ms: Date.now() - t0 })); }, DOCS + 'config/app').catch((e) => ({ threw: String(e && e.message).slice(0, 120) }));
-      const hers = await P.evaluate(() => ({ online: navigator.onLine, seen: document.visibilityState, kept: window.LL.fsPersist })).catch(() => null);
-      console.log('         asked of the database by her own sign-in, past the listener: ' + JSON.stringify(rest) + '; her page: ' + JSON.stringify(hers));
-      const late = await shows(P, bar, 70000), t2 = await trail(P);
-      console.log('         70 s more: ' + (late ? 'it came by itself. ' : 'it did not come. ') + t2.line);
-      if (!late) console.log('         and asked through the database\'s client: ' + JSON.stringify(await ask(P, 'read').catch((e) => String(e && e.message).slice(0, 80))));
+    // Everything seen of this phone and the database between two moments around the write, in order, one line each.
+    const timeline = async (P, from, to) => {
+      const s = switched, cfg = await P.evaluate(() => window.__cfg || []).catch(() => []), ev = [];
+      cfg.forEach((e) => ev.push({ t: e.t, s: e.k === 'token' ? 'her sign-in hands out a token (' + e.who + ')' : e.k === 'page' ? 'her page: ' + e.what
+        : 'her listener: ' + e.k + (e.k === 'told' ? ' ' + JSON.stringify(e.to) + (e.own ? ", the phone's own copy" : '') : e.code ? ' ' + e.code : e.by ? ' by ' + e.by : '') }));
+      P.__net.forEach((e) => { if (!/^listen/.test(e.what || '')) return;
+        ev.push({ t: e.t, s: e.ev === 'asked' ? 'her phone asks (' + e.what + '): ' + e.says : e.ev === 'piece' ? 'the database says (' + e.what + (e.kept ? ', from before it was read' : '') + '): ' + (e.says === undefined ? e.bytes + ' bytes, unread' : e.says || '(no whole word yet)')
+          : e.what + ': ' + e.ev + (e.why ? ' ' + e.why : '') }); });
+      (P.__sdk || []).forEach((e) => ev.push({ t: e.t, s: 'its client: ' + e.s }));
+      return ev.filter((e) => e.t - s.t0 >= from && e.t - s.t0 <= to).sort((p, q) => p.t - q.t).map((e) => (e.t >= s.t0 ? '+' : '') + (e.t - s.t0) + ' ' + e.s);
     };
+    /* An open phone that did not turn in its time: what gets the switch to it after all. In this order, each with
+       whether her bar turned then: 25 s more and nothing else; the same answer written a second time; the database
+       asked by her own sign-in, past its client (is the answer there for her?); the client asked for the server's
+       copy; the client's connection taken down and put back. A red row here is read, not run again. */
+    const kicks = async (P, bar) => {
+      const k = {}, turned = async (ms) => !!(await shows(P, bar, ms));
+      k.alone25s = await turned(25000);
+      if (!k.alone25s) { await fetch(DOCS + 'config/app', { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: val({ rollout: { homeAnswer: switched.to || 'all' }, again: Date.now() }).mapValue.fields }) }).catch(() => null);
+        k.secondWrite = await turned(8000); }
+      k.bySignIn = await P.evaluate((url) => window.LL.auth.currentUser.getIdToken().then((tok) => fetch(url, { headers: { authorization: 'Bearer ' + tok } }))
+        .then((r) => r.json().then((j) => ({ status: r.status, to: (((((j.fields || {}).rollout || {}).mapValue || {}).fields || {}).homeAnswer || {}).stringValue || null })), (e) => ({ failed: String(e && e.message).slice(0, 80) })), DOCS + 'config/app').catch((e) => ({ threw: String(e && e.message).slice(0, 80) }));
+      if (!(await turned(300))) {
+        k.byClient = await P.evaluate(() => Promise.race([window.LL.db.collection('config').doc('app').get({ source: 'server' })
+          .then((d) => ({ to: d.exists ? ((d.data().rollout || {}).homeAnswer || 'other') : null, own: !!(d.metadata && d.metadata.fromCache) }), (e) => ({ refused: String(e && e.code) })),
+          new Promise((r) => setTimeout(() => r('no answer in 10 s'), 10000))])).catch((e) => ({ threw: String(e && e.message).slice(0, 80) }));
+        k.afterClientRead = await turned(3000);
+      }
+      if (!(await turned(300))) { await P.evaluate(() => window.LL.db.disableNetwork().then(() => window.LL.db.enableNetwork())).catch(() => null); k.afterReconnect = await turned(15000); }
+      k.page = await P.evaluate(() => ({ online: navigator.onLine, seen: document.visibilityState, kept: window.LL.fsPersist })).catch(() => null);
+      return k;
+    };
+    // A row of the whole run that did not turn: its timeline before anything is tried, then what got it there.
+    const stopped = async (P, row, bar) => { const tl = await timeline(P, -1500, 3000), k = await kicks(P, bar); tell('row ' + row, tl, k); if (seen.length) Object.assign(seen[seen.length - 1], { timeline: tl, kicks: k }); };
     // Asked of the database by the app's own client, so the answer is the rules'. A refusal comes back by its code.
     const ask = (P, what) => P.evaluate((what) => { const c = window.LL.db.collection('config');
       const p = what === 'read' ? c.doc('app').get({ source: 'server' }).then(() => 'read') : what === 'write' ? c.doc('app').set({ rollout: { homeAnswer: 'all' } }).then(() => 'written') : c.get({ source: 'server' }).then(() => 'listed');
@@ -188,6 +296,20 @@ const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
     await write('households/' + HH, { ownerId: F.mia, members: { [F.mia]: 'owner', [F.dan]: 'caregiver' }, memberInfo: { [F.mia]: { name: 'Mia', relationship: 'Mother', role: 'owner' }, [F.dan]: { name: 'Dan', relationship: 'Father', role: 'caregiver' } },
       app: { babies: [{ id: 'b1', name: 'Bo', birth: Date.now() - 96 * DAY, color: '#C9A27E', country: 'us', routines: [], allergies: [] }] } });
     await turn(null);
+
+    if (onlyA) {   // --again: row A alone, on a phone of its own; what came of one turn of the switch, and all that was seen
+      if (EXISTS) await write('config/app', { rollout: { homeAnswer: 'all' } });
+      const P = await open(F.miaMail), up = P.__ok && !!(await shows(P, NEW, 20000));
+      if (SETTLE) await sleep(SETTLE);
+      await turn('off');
+      const came = !!(await shows(P, OLD, 20000)), took = Date.now() - switched.t0, t = await trail(P), s = switched;
+      const rec = { tag, up, came, took, switched: s, cfg: t.x.cfg, bar: t.x.bar, net: P.__net, errs: P.__errs,
+        line: BARE ? 'nothing of this file in between: her bar ' + (came ? 'had turned ' + took + ' ms after the write was sent (looked at every 150 ms)' : 'did not turn in 20 s') : t.line };
+      if (SDK_LOG) rec.sdk = P.__sdk.filter((e) => e.t > s.t0 - 4000 && e.t < s.t0 + 6000);
+      if (!came) { rec.timeline = await timeline(P, -1500, 3000); rec.kicks = await kicks(P, OLD); }
+      await P.browserContext().close(); await turn(null);
+      return rec;
+    }
 
     console.log('\nR  the rules');
     const out = await page();
@@ -209,7 +331,7 @@ const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
     let a = (await shows(P, OLD, 20000)) && await looks(P) || await looks(P);
     ok('A the switch is turned: her open phone draws the bar from before, with the gear and without Today, and was not opened again', a.bar === OLD && a.gear && !a.today && a.same === 1, a);
     ok('A and it keeps the answer for its next open', /"homeAnswer":"off"/.test(a.kept || ''), a.kept);
-    if (!inCopy) { console.log('       ' + (await trail(P)).line); if (a.bar !== OLD) await why(P, OLD); }
+    if (!inCopy) { const t = await trail(P); console.log('       ' + t.line); seen.push({ row: 'A', came: a.bar === OLD, line: t.line, switched, cfg: t.x.cfg, bar: t.x.bar, net: P.__net.slice() }); if (a.bar !== OLD) await stopped(P, 'A', OLD); }
 
     console.log('\nC  no connection, then connected again');
     /* The database's own offline state, as it is in when the connection is lost: blocked requests alone would leave the
@@ -225,7 +347,7 @@ const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
     console.log('\nB  opened again with the database out of reach');
     await turn('off');
     ok('(B the switch is turned once more, and her phone has the answer)', !!(await shows(P, OLD, 20000)) && /"homeAnswer":"off"/.test((await looks(P)).kept || ''), await looks(P));
-    if (!inCopy) { console.log('       ' + (await trail(P)).line); if ((await looks(P)).bar !== OLD) await why(P, OLD); }
+    if (!inCopy) { const t = await trail(P), came = (await looks(P)).bar === OLD; console.log('       ' + t.line); seen.push({ row: 'B', came, line: t.line, switched, cfg: t.x.cfg, bar: t.x.bar, net: P.__net.slice() }); if (!came) await stopped(P, 'B', OLD); }
     await sleep(1500); // what it kept is on the phone's disk
     await P.close();
     P = await page(ctx, true);
@@ -245,8 +367,15 @@ const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
   };
 
   try {
-    await run('base');
-    if (SELF_TEST) {
+    if (AGAIN) {
+      console.log(`\nA  a phone that is open when the switch is turned, ${AGAIN} times` + (SETTLE ? `, left alone ${SETTLE} ms first` : '') + (EXISTS ? ', config/app there before she opens' : '') + (SDK_LOG ? ", with the client's debug lines" : '') + (BARE ? ', nothing of this file in between' : ''));
+      for (let i = 0; i < AGAIN; i++) {
+        const r = await run('a' + i, null, true); seen.push(r);
+        ok(`A (${i + 1} of ${AGAIN}) the switch is turned: her open phone is up on Today and draws the bar from before`, r.up && r.came, r.line);
+        if (!r.came && r.timeline) { if (!late.length) tell(`A (${i + 1} of ${AGAIN})`, r.timeline, r.kicks); else late.push(`A (${i + 1} of ${AGAIN}): ${r.line}; after all: ${JSON.stringify(r.kicks)}`); }
+      }
+    } else await run('base');
+    if (SELF_TEST && !AGAIN) {
       console.log('\nbroken copies: each must turn its own rows red');
       const cut = (src, a, b) => { if (src.split(a).length !== 2) throw new Error('not found once: ' + a.slice(0, 70)); return src.replace(a, () => b); };
       const LISTEN = '      ensureConfigListener(); // runs beside the household read, never in front of it\n';
@@ -270,6 +399,10 @@ const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
     }
   } catch (e) { ok('the run finished without throwing', false, String(e && e.stack).slice(0, 500)); }
   await browser.close();
+  if (NOTES) { try { fs.mkdirSync(NOTES, { recursive: true }); const f = path.join(NOTES, `${AS}-${Date.now()}-${process.pid}.json`); fs.writeFileSync(f, JSON.stringify({ as: AS, argv: process.argv.slice(2), seen })); console.log('\n  (all that was seen: ' + f + ')'); }
+    catch (e) { console.log('\n  (the notes were not written: ' + String(e && e.message).slice(0, 120) + ')'); } }
+  // Said last: a runner prints only the end of a red gate's output.
+  if (late.length) { console.log('\nwhere it stopped (ms after the write was sent):'); late.slice(0, 19).forEach((l) => console.log('  ' + l.slice(0, 320))); }
   console.log('\n' + pass + ' passed, ' + fail + ' failed\n' + (fail ? 'HOME-WAY-BACK: FAIL' : 'HOME-WAY-BACK: PASS'));
   process.exit(fail ? 1 : 0);
 })();
