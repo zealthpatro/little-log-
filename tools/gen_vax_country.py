@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# The pages have since been edited by hand (language links among others) and running this overwrites those edits: write to a copy and carry over only what you changed.
 """Generate static vaccine-schedule country pages from the in-app VAX_SCHEDULES data.
 
 Mirrors the proven /vaccination-schedule/us/ template (MedicalWebPage + FAQPage +
