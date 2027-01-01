@@ -155,10 +155,20 @@ const overhear = async (P, port) => {
     if (e.data && st && !st.off) { if (st.ready) heard(id, e.data); else st.wait.push(e.data); } else if (!st || st.off) note(id, 'piece', { bytes: e.dataLength }); });
   for (const [name, ev] of [['Network.loadingFinished', 'ended'], ['Network.loadingFailed', 'failed']]) cdp.on(name, (e) => { if (P.__what[e.requestId]) note(e.requestId, ev, e.errorText ? { why: e.errorText } : {}); });
 };
-const late = [];   // what a row that did not turn has to say: printed last, where a runner's excerpt of a red gate still carries it
+/* What a row that did not turn has to say, printed last: a runner shows the last 25 lines of a red gate, and the
+   emulators' own goodbye takes up to ten of them. One line for each such row (what freed it, and when), then what
+   was seen nearest the write of the first of them. All of it is in the notes. */
+const late = [], lateNear = [];
 const seen = [];   // every turn of the switch that was read, for the notes
-const tell = (row, tl, k) => { const near = tl.filter((l) => { const n = parseInt(l, 10); return n >= -450 && n <= 700; });
-  late.push(`${row}: ${tl.length} things seen from 1.5 s before the write to 3 s after; those nearest it:`, ...(near.length ? near : tl).slice(0, 13).map((l) => '  ' + l), '  what got the switch to her phone after all: ' + JSON.stringify(k)); };
+const tell = (row, tl, k) => { const c = (k || {}).came || {};
+  late.push(`${row}: freed by ${c.by || '?'}, ${c.after} ms after the write; ${JSON.stringify(k)}`);
+  if (!lateNear.length) lateNear.push(...tl.filter((l) => { const n = parseInt(l, 10); return n >= -60 && n <= 900; }).slice(0, 9).map((l) => '  ' + l)); };
+// The notes: written after every turn of --again, so a run that is stopped for its time still leaves what it saw.
+const NOTE_FILE = NOTES ? path.join(NOTES, `${AS}-${Date.now()}-${process.pid}.json`) : '';
+const WITH = { tools: (() => { try { return require(path.join(__dirname, 'node_modules', 'firebase-tools', 'package.json')).version; } catch (e) { return null; } })(),
+  jars: (() => { try { return fs.readdirSync(path.join(os.homedir(), '.cache', 'firebase', 'emulators')).filter((f) => /firestore/.test(f)); } catch (e) { return null; } })() };
+const keep = () => { if (!NOTES) return ''; try { fs.mkdirSync(NOTES, { recursive: true }); fs.writeFileSync(NOTE_FILE, JSON.stringify({ as: AS, argv: process.argv.slice(2), with: WITH, seen })); return '(all that was seen: ' + NOTE_FILE + ')'; }
+  catch (e) { return '(the notes were not written: ' + String(e && e.message).slice(0, 120) + ')'; } };
 
 (async () => {
   console.log('\nToday and its bar, switched off again through config/app; real client, real rules\n');
@@ -173,6 +183,7 @@ const tell = (row, tl, k) => { const near = tl.filter((l) => { const n = parseIn
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', downloadBehavior: dl.downloadBehavior(), protocolTimeout: 120000,
     args: ['--no-sandbox', '--disable-gpu', '--disable-features=LocalNetworkAccessChecks', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1',
       '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
+  WITH.browser = await browser.version().catch(() => null);
 
   const run = async (tag, copy, onlyA) => {
     // A phone. down: opened with the database out of reach from its first request, so nothing of it is ever connected.
@@ -277,26 +288,32 @@ const tell = (row, tl, k) => { const near = tl.filter((l) => { const n = parseIn
       return ev.filter((e) => e.t - s.t0 >= from && e.t - s.t0 <= to).sort((p, q) => p.t - q.t).map((e) => (e.t >= s.t0 ? '+' : '') + (e.t - s.t0) + ' ' + e.s);
     };
     /* An open phone that did not turn in its time: what gets the switch to it after all. In this order, each with
-       whether her bar turned then: 25 s more and nothing else; the same answer written a second time; the database
+       whether it was on her phone then: 25 s more and nothing else; a write to ANOTHER document she listens to (the
+       database's client holds a document's news until its stream reaches a point that is not older than the last one
+       it kept: if the news was held, any later news frees it); the same answer written a second time; the database
        asked by her own sign-in, past its client (is the answer there for her?); the client asked for the server's
-       copy; the client's connection taken down and put back. A red row here is read, not run again. */
-    const kicks = async (P, o) => {   // o.turned(ms): is it on her phone by then; o.again(): the second write; o.path: the document
-      const k = {};
-      k.alone25s = await o.turned(25000);
-      if (!k.alone25s) { await Promise.resolve().then(o.again).catch(() => null); k.secondWrite = await o.turned(8000); }
+       copy; the client's connection taken down and put back. came: what freed it, and how long after the first
+       write. A red row here is read, not run again. */
+    const kicks = async (P, o) => {   // o.turned(ms): is it on her phone by then; o.other(), o.again(): the two writes; o.path: the document
+      const k = {}, t0 = switched.t0, free = (by) => { if (!k.came) k.came = { by, after: Date.now() - t0 }; return true; };
+      k.alone25s = (await o.turned(25000)) && free('itself');
+      if (!k.came) { await Promise.resolve().then(o.other).catch(() => null); k.otherWrite = (await o.turned(6000)) && free('a write to another document of hers'); }
+      if (!k.came) { await Promise.resolve().then(o.again).catch(() => null); k.secondWrite = (await o.turned(8000)) && free('a second write of the same'); }
       k.bySignIn = await P.evaluate((url) => window.LL.auth.currentUser.getIdToken().then((tok) => fetch(url, { headers: { authorization: 'Bearer ' + tok } }))
         .then((r) => r.json().then((j) => ({ status: r.status, there: !!j.fields, to: (((((j.fields || {}).rollout || {}).mapValue || {}).fields || {}).homeAnswer || {}).stringValue || null })), (e) => ({ failed: String(e && e.message).slice(0, 80) })), DOCS + o.path).catch((e) => ({ threw: String(e && e.message).slice(0, 80) }));
-      if (!(await o.turned(300))) {
+      if (!k.came) {
         k.byClient = await P.evaluate((path) => Promise.race([window.LL.db.doc(path).get({ source: 'server' })
           .then((d) => ({ there: d.exists, to: d.exists ? (((d.data() || {}).rollout || {}).homeAnswer || null) : null, own: !!(d.metadata && d.metadata.fromCache) }), (e) => ({ refused: String(e && e.code) })),
           new Promise((r) => setTimeout(() => r('no answer in 10 s'), 10000))]), o.path).catch((e) => ({ threw: String(e && e.message).slice(0, 80) }));
-        k.afterClientRead = await o.turned(3000);
+        k.afterClientRead = (await o.turned(3000)) && free("the client's own read of the server");
       }
-      if (!(await o.turned(300))) { await P.evaluate(() => window.LL.db.disableNetwork().then(() => window.LL.db.enableNetwork())).catch(() => null); k.afterReconnect = await o.turned(15000); }
+      if (!k.came) { await P.evaluate(() => window.LL.db.disableNetwork().then(() => window.LL.db.enableNetwork())).catch(() => null); k.afterReconnect = (await o.turned(15000)) && free('its connection taken down and put back'); }
+      if (!k.came) k.came = { by: 'never', after: Date.now() - t0 };
       k.page = await P.evaluate(() => ({ online: navigator.onLine, seen: document.visibilityState, kept: window.LL.fsPersist })).catch(() => null);
       return k;
     };
     const forSwitch = (P, bar) => ({ path: 'config/app', turned: async (ms) => !!(await shows(P, bar, ms)),
+      other: () => write('households/' + HH + '/events/kick' + Date.now().toString(36), { type: 'diaper', babyId: 'b1', kind: 'wet', time: Date.now(), authorId: F.dan }),
       again: () => fetch(DOCS + 'config/app', { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: val({ rollout: { homeAnswer: switched.to || 'all' }, again: Date.now() }).mapValue.fields }) }) });
     // A row of the whole run that did not turn: its timeline before anything is tried, then what got it there.
     const stopped = async (P, row, bar) => { const tl = await timeline(P, -1500, 3000), k = await kicks(P, forSwitch(P, bar)); tell('row ' + row, tl, k); if (seen.length) Object.assign(seen[seen.length - 1], { timeline: tl, kicks: k }); };
@@ -346,7 +363,8 @@ const tell = (row, tl, k) => { const near = tl.filter((l) => { const n = parseIn
         line: BARE ? 'nothing of this file in between: her bar ' + (came ? 'had turned ' + took + ' ms after the write was sent (looked at every 150 ms)' : 'did not turn in 20 s') : t.line };
       if (SDK_LOG) rec.sdk = P.__sdk.filter((e) => e.t > s.t0 - 4000 && e.t < s.t0 + 6000);
       if (!came) { rec.timeline = await timeline(P, -1500, 3000);
-        rec.kicks = await kicks(P, FAMILY ? { path: 'households/' + HH + '/events/' + eid, turned: async (ms) => !!(await has(P, ms)), again: () => feed(eid + 'b', Date.now()) } : forSwitch(P, OLD)); }
+        rec.kicks = await kicks(P, FAMILY ? { path: 'households/' + HH + '/events/' + eid, turned: async (ms) => !!(await has(P, ms)), other: () => write('config/app', { rollout: { homeAnswer: 'all' } }), again: () => feed(eid + 'b', Date.now()) } : forSwitch(P, OLD));
+        rec.end = await P.evaluate(() => ({ cfg: window.__cfg || [], fam: window.__fam || [] })).catch(() => null); }
       await P.browserContext().close(); await turn(null);
       return rec;
     }
@@ -410,9 +428,9 @@ const tell = (row, tl, k) => { const near = tl.filter((l) => { const n = parseIn
     if (AGAIN) {
       console.log(`\nA  a phone that is open when ${FAMILY ? 'the other parent logs a feed' + (AT ? `, ${AT} ms after it asked for the family's entries` : '') : 'the switch is turned'}, ${AGAIN} times` + (SETTLE ? `, left alone ${SETTLE} ms first` : '') + (EXISTS ? ', config/app there before she opens' : '') + (SDK_LOG ? ", with the client's debug lines" : '') + (BARE ? ', nothing of this file in between' : ''));
       for (let i = 0; i < AGAIN; i++) {
-        const r = await run('a' + i, null, true); seen.push(r);
+        const r = await run('a' + i, null, true); seen.push(r); keep();
         ok(`A (${i + 1} of ${AGAIN}) ` + (FAMILY ? 'a feed the other parent logs: her open phone is up on Today and has the entry' : 'the switch is turned: her open phone is up on Today and draws the bar from before'), r.up && r.came, r.line);
-        if (!r.came && r.timeline) { if (!late.length) tell(`A (${i + 1} of ${AGAIN})`, r.timeline, r.kicks); else late.push(`A (${i + 1} of ${AGAIN}): ${r.line}; after all: ${JSON.stringify(r.kicks)}`); }
+        if (!r.came && r.timeline) tell(`A (${i + 1} of ${AGAIN})`, r.timeline, r.kicks);
       }
     } else await run('base');
     if (SELF_TEST && !AGAIN) {
@@ -439,10 +457,9 @@ const tell = (row, tl, k) => { const near = tl.filter((l) => { const n = parseIn
     }
   } catch (e) { ok('the run finished without throwing', false, String(e && e.stack).slice(0, 500)); }
   await browser.close();
-  if (NOTES) { try { fs.mkdirSync(NOTES, { recursive: true }); const f = path.join(NOTES, `${AS}-${Date.now()}-${process.pid}.json`); fs.writeFileSync(f, JSON.stringify({ as: AS, argv: process.argv.slice(2), seen })); console.log('\n  (all that was seen: ' + f + ')'); }
-    catch (e) { console.log('\n  (the notes were not written: ' + String(e && e.message).slice(0, 120) + ')'); } }
+  if (NOTES) console.log('\n  ' + keep());
   // Said last: a runner prints only the end of a red gate's output.
-  if (late.length) { console.log('\nwhere it stopped (ms after the write was sent):'); late.slice(0, 19).forEach((l) => console.log('  ' + l.slice(0, 320))); }
+  if (late.length) { const heads = late.slice(0, 5); console.log('\nwhere it stopped (ms after the write was sent):'); heads.concat(lateNear.slice(0, 10 - heads.length)).forEach((l) => console.log('  ' + l.slice(0, 320))); }
   console.log('\n' + pass + ' passed, ' + fail + ' failed\n' + (fail ? 'HOME-WAY-BACK: FAIL' : 'HOME-WAY-BACK: PASS'));
   process.exit(fail ? 1 : 0);
 })();
