@@ -46,7 +46,7 @@
  *   AGAIN a start the server refused goes out whole with her next entry.
  *
  *   node test/who-may-see-emulator.test.js [--self-test]     SEEN_ONLY=OFF,DAY for some rows; SEEN_STORE=<file> serves that store
- *   SEEN_RULES=<file> puts those rules on the emulator.
+ *   SEEN_RULES=<file> puts those rules on the emulator; SEEN_OLD=<app dir>: in the LINE rows phone A runs that version.
  *   --self-test adds two broken copies, made where the app hands a write to Firestore, so they fit any version of the app:
  *   an entry carries the list this phone knows (OFF, ON), and an entry makes the record when it is not there (END). Then
  *   the app's own lines, broken one at a time: see OWN.   SEEN_COPIES=2,5 for some of those
@@ -109,7 +109,7 @@ const together = async (all) => { const r = await fetch(DOCS.replace(/\/$/, '') 
 const same = (a, b) => { const sort = (v) => Array.isArray(v) ? v.map(sort) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sort(v[k])])) : v; return JSON.stringify(sort(a)) === JSON.stringify(sort(b)); };
 
 const HERS = ['journey', 'health', 'careteam', 'conditions', 'mood'], SHOWN = HERS.slice(0, 4); // her mood notes are for nobody, ever
-const ONLY = (process.env.SEEN_ONLY || '').split(',').filter(Boolean), MINE = process.env.SEEN_STORE && fs.readFileSync(process.env.SEEN_STORE, 'utf8');
+const ONLY = (process.env.SEEN_ONLY || '').split(',').filter(Boolean), OLD = process.env.SEEN_OLD, MINE = process.env.SEEN_STORE && fs.readFileSync(process.env.SEEN_STORE, 'utf8');
 
 // The app's own lines, broken one at a time, and the rows each must turn red.
 const PARTS = { 1: ['OFF', 'ON', 'END', 'DAY'], 2: ['COLD1', 'COLD2', 'ADD', 'TAP', 'LINE1', 'LINE2', 'LINE3', 'LINE4', 'OLD', 'BACK'], 3: ['NEW', 'GONE', 'HELD', 'NEXT1', 'NEXT2', 'ONCE', 'CUT', 'SHUT1', 'SHUT2', 'START', 'MOVE', 'MOVE2', 'AGAIN'],
@@ -130,7 +130,7 @@ const OWN = [
   ['the last one\'s end closes the new one too', ['NEXT2'], [["(pregBack || closed) && !justBegun(state.pregnancy, 'journey')) {", '(pregBack || closed)) {']]],
   ['what is opened again is not known as hers', ['START'], [['      else hers = { ref: hhRef, p: p, here: false, owed: {} };', '      else { hers = { ref: null, p: null, here: false, owed: {} }; pregSharedFor = null; }']]],
   ['a move makes the journey again, for everybody', ['MOVE'], [['      if (journeyOwed) pregShared = ', '      if (true) pregShared = '], ['      if (journeyOwed) { pregSharedFor = p; hers', '      if (true) { pregSharedFor = p; hers']]],
-  ['a refused entry is sent again as a whole record', ['END'], [['else if (had) writes.push(sendTo(base.doc(cat), out).catch(function (e) {', 'else if (had) writes.push(sendTo(base.doc(cat), out).catch(function () { return base.doc(cat).set({ ownerUid: uidNow, category: cat, data: data, sharedWith: shared }); }).catch(function (e) {']]],
+  ['a refused entry is sent again as a whole record', ['END'], [['else if (had) writes.push(sendTo(base.doc(cat), out, by).catch(function (e) {', 'else if (had) writes.push(sendTo(base.doc(cat), out, by).catch(function () { return base.doc(cat).set({ ownerUid: uidNow, category: cat, data: data, sharedWith: shared }); }).catch(function (e) {']]],
   ['her tap sends the whole list this phone shows', ['ADD'], [['    if (on.length) put(F.arrayUnion.apply(F, on));', '    if (on.length) { put(next); return 1; }']]],
   ['her tap goes before what she has just logged', ['TAP'], [['    syncPregJourney(u.uid); syncMaternal(u.uid); // what she has logged', '    // what she has logged'], ['    if (!start) syncPregJourney(u.uid);', '    if (false) syncPregJourney(u.uid);']]],
   ['the first entry of a part is written whole', ['NEW'], [['.doc(cat), doc, { merge: true });', '.doc(cat), Object.assign({ data: {}, sharedWith: [] }, doc));']]],
@@ -194,11 +194,14 @@ const bend = (how) => {
     const want = (r) => (rows || ONLY).length ? (rows || ONLY).includes(r) : true;
     const open = async (F, who, ctx) => {
       const fresh = !ctx; ctx = ctx || await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
+      if (fresh && F.old) { ctx.__old = F.old; F.old = ''; } // this phone keeps that version of the app
       const P = await ctx.newPage(); P.__down = !!(F.down || F.hush); if (F.down) await P.evaluateOnNewDocument(() => { window.__netDown = true; }); if (F.first) await P.evaluateOnNewDocument(F.first);
       await P.setRequestInterception(true); await P.setBypassServiceWorker(true);
       P.on('request', (rq) => { const u = rq.url();
         if (P.__shut && u.includes(P.__shut)) return rq.abort('internetdisconnected');
         if (P.__down && (u.includes(':' + FS_PORT + '/') || u.includes(':' + AUTH_PORT + '/'))) return rq.abort('internetdisconnected');
+        const its = ctx.__old && /^http:\/\/[^/]+\/app\/([^?#]*)/.exec(u), at = its && path.join(ctx.__old, its[1] || 'index.html');
+        if (at && fs.existsSync(at) && fs.statSync(at).isFile()) return rq.respond({ status: 200, contentType: /\.js$/.test(at) ? 'application/javascript' : /\.html$/.test(at) ? 'text/html; charset=utf-8' : /\.css$/.test(at) ? 'text/css' : /\.json$/.test(at) ? 'application/json' : 'application/octet-stream', body: fs.readFileSync(at) });
         if (PAGE && /\/app\/(\?|$)/.test(u)) return rq.respond({ status: 200, contentType: 'text/html; charset=utf-8', body: PAGE });
         if (SERVED && /\/app\/store-firebase\.js(\?|$)/.test(u)) return rq.respond({ status: 200, contentType: 'application/javascript', body: SERVED });
         rq.continue(); });
@@ -426,7 +429,7 @@ const bend = (how) => {
     // The same, and she starts the next one there. LINE3: phone A's own save is still unanswered. LINE4: phone A was put away with it, and is opened again with a signal.
     for (const later of [false, true]) if (want(later ? 'LINE4' : 'LINE3')) {
       const R = 'LINE' + (later ? 4 : 3), say = R + (later ? ' phone A was put away with an entry unsent; she closed that one on phone B and started the next; now phone A is opened: ' : ' she closed it on phone B and starts the next one there, before phone A\'s own save is answered: '); console.log('\n' + R + '. ' + say);
-      const F = await family(R), { A, B, D } = await three(R, F, false), ctx = A.browserContext(), tells = (P, l) => P.evaluate(async (l, cats) => { await window.LL.pregSetShared(l); for (const c of cats) await window.LL.matSetShared(c, l); }, l, SHOWN.slice(1));
+      const F = await family(R); F.old = OLD; const { A, B, D } = await three(R, F, false), ctx = A.browserContext(), tells = (P, l) => P.evaluate(async (l, cats) => { await window.LL.pregSetShared(l); for (const c of cats) await window.LL.matSetShared(c, l); }, l, SHOWN.slice(1));
       // The last one is for Nan to see, the next one for him.
       await tells(A, ['nan']); await saved(A); await down(A, true); await sleep(400); await log(A, 'late'); await sleep(1500); if (later) await A.close(); await B.evaluate(() => { endPregnancy(false); });
       ok('(' + R + ': it is closed: no part of it is on the server)', !!(await until(async () => !(await there(F)).length, 20000)), await there(F)); if (!later) { A.__shut = '/Write/channel'; await down(A, false); ok('(LINE3: phone A hears that it is gone)', !!(await none(A))); }

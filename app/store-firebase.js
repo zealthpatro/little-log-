@@ -2868,9 +2868,9 @@
     return step.commit();
   }
   function pathOf(ks) { return new (Function.prototype.bind.apply(firebase.firestore.FieldPath, [null].concat(ks)))(); }
-  function sendTo(ref, out) {
+  function sendTo(ref, out, by) {
     var args = []; out.forEach(function (o) { args.push(pathOf(o[0]), o[1]); });
-    return ref.update.apply(ref, args.concat('updatedAt', window.LL.serverTimestamp()));
+    return ref.update.apply(ref, args.concat('updatedAt', window.LL.serverTimestamp(), by ? ['by', by] : []));
   }
   // The owner writes her changed category docs: the data alone (see hers). No-op for non-owners. True: the server has it all.
   async function syncMaternal(uidNow) {
@@ -2879,16 +2879,18 @@
     matListsFor(p);
     if (!matLoaded || matOwner !== uidNow) return; // her own read has not been answered by the server: see matLoaded
     var base = hhRef.collection('mhealth').doc(uidNow).collection('cat');
-    var writes = [];
+    /* Which pregnancy this save is for (`of`: when it was started), and something new each time (`n`): in the rules, a field
+       that a save leaves out looks just like one it says again. */
+    var writes = [], by = { of: Number(p.createdAt) || 0, n: Math.random() };
     Object.keys(MAT_CATS).forEach(function (cat) {
       var data = matHere(cat, p), shared = matListOf(p, cat), start = owes(p, cat), had = knownMat[cat] !== undefined;
       var was = had ? knownMat[cat] : {}, out = toSend(was, data, !had || matSeen[cat].p === p);
       if (!start && !out.length) return;
       knownMat[cat] = start ? fieldsOf(data) : out.then;
       matSeen[cat] = { p: p, sig: seenSig(knownMat[cat], shared) };
-      if (start) writes.push(madeWhole(cat, base.doc(cat).set({ ownerUid: uidNow, category: cat, data: data, sharedWith: shared, updatedAt: window.LL.serverTimestamp() })));
-      else if (had) writes.push(sendTo(base.doc(cat), out).catch(function (e) { if (matSeen[cat] && matSeen[cat].p === p) owedAgain(knownMat[cat], was, out); throw e; }));
-      else writes.push(firstOfSection(uidNow, cat, {}, out).catch(function (e) { delete knownMat[cat]; throw e; }));
+      if (start) writes.push(madeWhole(cat, base.doc(cat).set({ ownerUid: uidNow, category: cat, data: data, sharedWith: shared, by: by, updatedAt: window.LL.serverTimestamp() })));
+      else if (had) writes.push(sendTo(base.doc(cat), out, by).catch(function (e) { if (matSeen[cat] && matSeen[cat].p === p) owedAgain(knownMat[cat], was, out); throw e; }));
+      else writes.push(firstOfSection(uidNow, cat, { by: by }, out).catch(function (e) { delete knownMat[cat]; throw e; }));
     });
     try { await Promise.all(writes); return true; } catch (e) { console.warn('mhealth push', e); return false; }
   }
