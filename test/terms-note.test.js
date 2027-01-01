@@ -233,8 +233,10 @@ const MUTANTS = [
   ['it does not wait for the morning', 'const quiet = inQuietHours();', 'const quiet = false;', /^E in quiet/],
   ['it is said while she is held after a loss', " || myLossHolding()) return '';", ") return '';", /^G baby, after a loss: nothing/],
   ['it is spent while she is held', " || myLossHolding()) return '';", ") return ''; if(myLossHolding()){ markSeen('terms_'+TERMS_EDITION); return ''; }", /^G baby, after a loss: it comes/],
-  ['it stands above the week', '<div class="greeting">${pregGreeting()}</div>', '<div class="greeting">${pregGreeting()}</div>${termsNote()}', /^P pregnancy/],
-  // Moved, not printed twice: one note on the page, so row P is red by what moved under it and not by the count of notes.
+  /* Both copies of row P: moved, not printed twice. One note on the page, so the row is red by what moved under it
+     and not by the count of notes. Where the note has two places in the page, the copy is two cuts. */
+  ['it stands above the week', [['<div class="greeting">${pregGreeting()}</div>', '<div class="greeting">${pregGreeting()}</div>${consentBanners()?\'\':termsNote()}'],
+    ["    ${consentBanners()?'':termsNote()}\n    ${pregWeeksCalendarRow()}", '    ${pregWeeksCalendarRow()}']], null, /^P pregnancy/],
   ['on Today it stands above the quick logs', "top:slot('top'), quick:quickBlock,", "top:slot('top'), quick:(()=>{ const t=w.terms; w.terms=''; return t; })()+quickBlock,", /^P baby/],
   ['Close answers for whoever is signed in', 'if(u && _termsAsk===u.uid){', 'if(u){', /^U closed/],
   ['the link opens over the app', "a.href='/terms/'; a.target='_blank';", "a.href='/terms/';", /^F Read them/]
@@ -258,8 +260,9 @@ const MUTANTS = [
       if (good) pass++; else fail++;
       console.log((good ? '  ok   ' : '  FAIL ') + 'Bo counted as 60 days old, on 15 March 2027: red at ' + JSON.stringify(red).slice(0, 220)); }
     for (const [n, a, b, want] of MUTANTS) {
-      if (PAGE.split(a).length !== 2) { fail++; console.log('  FAIL ' + n + ': the line to break is not there once'); continue; }
-      const red = (await run(browser, PAGE.replace(a, () => b), false, want.source[1])).filter((r) => !r[1]).map((r) => r[0]);
+      const cuts = Array.isArray(a) ? a : [[a, b]];
+      if (cuts.some(([x]) => PAGE.split(x).length !== 2)) { fail++; console.log('  FAIL ' + n + ': the line to break is not there once'); continue; }
+      const red = (await run(browser, cuts.reduce((page, [x, y]) => page.replace(x, () => y), PAGE), false, want.source[1])).filter((r) => !r[1]).map((r) => r[0]);
       const good = red.some((r) => want.test(r)) && !red.some((r) => r.startsWith('(a row'));
       if (good) pass++; else fail++;
       console.log((good ? '  ok   ' : '  FAIL ') + n + ': red at ' + JSON.stringify(red).slice(0, 220));
