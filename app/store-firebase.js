@@ -240,6 +240,9 @@
     if (!a.createdAt || !b.createdAt) return 'unknown';
     return String(a.createdAt) === String(b.createdAt) ? 'same' : 'other';
   }
+  /* Her own journey's record, or null where there is none. A save of this phone's on its way to a record that is gone makes
+     the phone show one: with what that save says and nothing else, so without its owner, which every record names. */
+  function journeyIn(doc) { var d = doc.exists ? doc.data() : null; return d && d.ownerUid ? d : null; }
   var pregUnsub = [];     // pregnancy-journey doc listeners
   /* The listeners on the other members' journeys, one per member, kept when the member list changes (v524).
      `at` is 'waiting' until the server has answered, then 'open' or 'refused'. A waiting one is never let go or asked
@@ -249,7 +252,6 @@
   var pregOthers = {}, pregFor = null; // pregFor: the family and person they were started for
   var pregOwner = null;   // uid whose journey we are currently listening to
   var pregBack = false;   // her own listener has had her journey from the server, not only her own write's echo
-  var pregEnded = null;   // the moment hers was started that the server has said is gone, in this family: see her own listener
   var pregShared = [];    // sharedWith[] for the journey (the same)
   var pregSharedFor = null; // the pregnancy on the screen that list came with: another one starts shared with nobody
   var knownPregJourney = null; // each field as last taken in or sent (see changedHere)
@@ -1552,7 +1554,7 @@
     matOwner = null; matShared = {}; matStarted = null; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null; matSeen = {}; pregSeen = null;
     pregOwnSaid = { doc: null, live: false };
     hers = { ref: null, p: null, here: false, owed: {} };
-    pregOwner = null; pregBack = false; pregEnded = null; pregShared = []; pregSharedFor = null; knownPregJourney = null; legacyBlobPreg = null; pregMigrated = false;
+    pregOwner = null; pregBack = false; pregShared = []; pregSharedFor = null; knownPregJourney = null; legacyBlobPreg = null; pregMigrated = false;
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
     ensureOtherPregPhotoListener(null); pregPhotoUnsubOther = {}; pregPhotoOtherOwner = null; pregPhotoOtherDoc = null;
     circlePhotoIds = {}; circlePhotoAuthor = {}; pregBytesMigrating = false;
@@ -3112,7 +3114,7 @@
   function ensurePregListeners(uidNow) {
     if (pregFor && pregFor.ref === hhRef && pregFor.uid === uidNow) { followMemberList(uidNow); return; }
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
-    pregUnsub = []; pregOwner = null; pregBack = false; pregEnded = null; pregShared = []; knownPregJourney = null;
+    pregUnsub = []; pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null;
     if (!hhRef || !uidNow) return;
     pregFor = { ref: hhRef, uid: uidNow };
     pregUnsub.push(function () {
@@ -3160,15 +3162,12 @@
         journeyHeld = serverCopy(doc);
         applyingRemote = true;
         var servers = !(doc.metadata && doc.metadata.hasPendingWrites);
-        /* A save of this phone's that is still on its way shows her journey as there, even once the server has said it is
-           gone: with what that save says, and nothing else of it, so without its `createdAt`. That copy is not taken in; one of
-           the server's own is, and so is one begun here since, which has a `createdAt` of its own. */
-        var its = (doc.exists && doc.data().data) || {}, onlyOurs = doc.exists && !servers && !!pregEnded && (!its.createdAt || samePreg(pregEnded, its) === 'same');
-        if (doc.exists && !onlyOurs) {
-          if (servers) { pregBack = true; pregEnded = null; } // the server's copy, not the echo of her own write
-          pregOwner = uidNow; applyPregJourney(uidNow, doc.data()); ensureMaternalListeners(uidNow);
+        var its = journeyIn(doc);
+        if (its) {
+          if (servers) pregBack = true; // the server's copy, not the echo of her own write
+          pregOwner = uidNow; applyPregJourney(uidNow, its); ensureMaternalListeners(uidNow);
           if (servers && hers.p === state.pregnancy) hers.here = false; // it is there: from now on it can be closed elsewhere
-        } else if (!onlyOurs) {
+        } else {
           /* Gone. Taken from this phone only if the server had shown it her journey. One she has just written
              here, that has not come back yet, stays: the Firestore emulator can report it gone when another
              write's answer overtakes hers (preg-tick-race and loss-archive, red in CI; main too under 400 ms of
@@ -3177,7 +3176,6 @@
              say of it does not keep it. And one just begun here is not the one that is gone. */
           var closed = !!hers.p && hers.p === state.pregnancy && hers.ref === hhRef && !hers.here && !(doc.metadata && doc.metadata.fromCache);
           if (pregOwner === uidNow && (pregBack || closed) && !justBegun(state.pregnancy, 'journey')) {
-            if (state.pregnancy && !(doc.metadata && doc.metadata.fromCache)) pregEnded = { createdAt: state.pregnancy.createdAt };
             pregOwner = null; clearPregJourneyState();
           }
           pregBack = false;
@@ -5598,7 +5596,7 @@
     var u = auth.currentUser, p = state.pregnancy, it = pregOwnSaid;
     if (!u || !hhRef || !p || !p.ownerUid || p.ownerUid === 'local' || p.ownerUid === u.uid) return true;
     if (pregAnsweredFor !== hhRef) return false;
-    if (!it.doc.exists) return true;
+    if (!journeyIn(it.doc)) return true;
     if (navigator.onLine === false || (it.live && it.doc.metadata.fromCache)) return false;
     clearPregJourneyState(); pregOwner = u.uid; // the other one is let go of first, so nothing of it stays in hers
     applyPregJourney(u.uid, it.doc.data());

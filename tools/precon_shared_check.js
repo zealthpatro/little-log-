@@ -429,7 +429,8 @@ const seed = (over) => Object.assign({
       madeWhole: fnSrc(storeSrc, 'function madeWhole(part, sent)'),
       ensurePregFields: fnSrc(idxSrc, 'function ensurePregFields(p)'),
       saysSomething: fnSrc(storeSrc, 'function saysSomething(v)'),
-      sendTo: fnSrc(storeSrc, 'function sendTo(ref, out)'),
+      sendTo: fnSrc(storeSrc, 'function sendTo(ref, out, by)'),
+      saysFor: fnSrc(storeSrc, 'function saysFor(p)'),
       pathOf: fnSrc(storeSrc, 'function pathOf(ks)'),
       // What is changed here and not sent, coming in and going out; and the three-way merge under it.
       changes: (() => { const a = storeSrc.indexOf('  /* TWO PHONES, ONE RECORD OF HERS.'), b = storeSrc.indexOf("  // Fold a category doc's data back"); return a > 0 && b > a ? storeSrc.slice(a, b) : null; })(),
@@ -512,6 +513,7 @@ const seed = (over) => Object.assign({
           ${need.changes}
           ${need.pathOf}
           ${need.sendTo}
+          ${need.saysFor}
           ${need.applyPregJourney}
           ${need.syncSharedPrecon}
           ${need.syncPregJourney}
