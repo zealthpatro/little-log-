@@ -2882,7 +2882,7 @@ function cubbyLayoutClean(raw){
    'feed', so the alert pills move as a group unless their own anchor is reordered. */
 const HOME_WIDGETS = {
   top:    [['coach',0],['consent',1]],
-  feed:   [['away',0],['hero',0],['tips',0],['get-started',0],['guide',0],['teach',0],['nudge',0],['alerts',1],['server',0],['ask',0],['good-read',0]],
+  feed:   [['away',0],['hero',0],['tips',0],['get-started',0],['guide',0],['teach',0],['nudge',0],['alerts',1],['server',0],['terms',0],['ask',0],['good-read',0]],
   alerts: [['dose',1],['vaccine',1],['illness',1],['fever',1],['visit',1],['month',0],['poster',0],['child',0],['preg-weeks',1],['install',0]]
 };
 function cubbyConfigClean(raw){
@@ -3593,7 +3593,7 @@ window.cubbyEmptyPage=function(){
   // only the page forgets them. tools/left_on_page_check.js asks this of every variable the page changes.
   _visit++; surfaceDayTs=now(); surfacePicked=false; _recording=false;
   photoEditor=null; prepState=null; kickSession=null; kickResumed=false; kickGapped=false; contractionRunning=null; contractionResumed=false; customAllergyDraft={};
-  momentsBrowseOpen=false; albumFilter='all'; _doneShot=null; endSheetFor=null;   // her Album as she left it, and the photo she just finished
+  _termsAsk=null; momentsBrowseOpen=false; albumFilter='all'; _doneShot=null; endSheetFor=null;   // her Album as she left it, and the photo she just finished
   // And what the other files keep: each has its own forget().
   try{ window.CubbyVaxCard.forget(); }catch(e){}
   try{ window.CubbyVoice.forget(); }catch(e){}
@@ -4467,6 +4467,8 @@ const UI_ACTIONS={
   // The ask cards (askCard): the first-open coach marks and the install card say Got it or Not now.
   dismissCoach:(tab)=>dismissCoach(tab),
   dismissTip:(key)=>dismissTip(key),
+  termsRead:()=>termsRead(),
+  termsClose:()=>termsClose(),
   // The Health log sheets' chips (chipRow): symptom, doctor type, visit reason and doctor, today I noticed.
   pickSymptom:(s)=>pickSymptom(s),
   pickDocRole:(r)=>pickDocRole(r),
@@ -5808,6 +5810,10 @@ function renderHome(){
     if(waits('get-started', w['get-started'])) homeWait['get-started']=1;
     gentle.forEach(id=>{ if(waits(id, al[id])) al[id]=''; });
     if(waits('guide', w.guide)) homeWait.guide=1;
+    // The word about our terms, before the team's card; not while a pill or a request is already up.
+    const pillUp = !!(w.consent || homeOrder('alerts').some(id=>al[id]));
+    w.terms = (!kept && !quiet && !pillUp && !homeHidden('terms')) ? termsNote() : '';
+    waits('terms', w.terms);
     // The team's card (config/app layout.homeCard) ranks after Get started, the celebrations and the guide
     // (20 Nov review: the January Pro card stacked under onboarding) and before the nudge, coach mark, tips
     // and good read. serverCard() spends the session's one ask, so it is built only while nothing holds the
@@ -6422,6 +6428,47 @@ function tipLine(key,text){
   return `<div class="tip-line"><span>💡 ${text}</span><button onclick="dismissTip('${hArg(key)}')">Got it</button></div>`;
 }
 function dismissTip(key){ markSeen('tip_'+key); render(); }
+/* "We've updated our terms", once per person (terms/ section 12 promises a word about a material change).
+   For every account made up to the end (UTC) of the day the terms are dated, because one made earlier that day
+   agreed to the old ones; whoever signs up later agrees to these. An account with no date to read is told.
+   Closing it is kept on her own users doc (termsSeen, read on the boot's one read of it), so her other phone
+   does not say it again. It waits for the server's answer: this phone's copy may not know she closed it there.
+   A quiet strip that blocks nothing, the same words in every stage, placed below what she came for because it
+   arrives late. Never while she is held after a loss: that screen says there is nothing she needs to do. It is
+   not spent there either, so it comes once she has moved on.
+   For the next material change, move TERMS_EDITION with the date on terms/: test/terms-note.test.js fails until
+   the two are the same day. */
+const TERMS_EDITION='2026-12-29';
+let _termsAsk=null;   // the uid the server says has not seen this edition
+window.cubbyTermsSeen=function(uid,seen,sure){
+  if(typeof seen==='string' && seen>=TERMS_EDITION){ if(_termsAsk===uid) _termsAsk=null; }
+  else if(sure) _termsAsk=uid;
+  else return;
+  if(window.LL && window.LL.hhBooted) render();   // the server's answer can land after the first paint
+};
+function termsNote(){
+  let u=null; try{ u=window.LL.auth.currentUser; }catch(e){}
+  if(!u || _termsAsk!==u.uid || hasSeen('terms_'+TERMS_EDITION) || myLossHolding()) return '';
+  if(Date.parse((u.metadata&&u.metadata.creationTime)||'')>=Date.parse(TERMS_EDITION)+86400000) return '';   // new here
+  return alertPill({edge:'note', glyph:'📄', ink:false, small:true, title:'We’ve updated our terms',
+    sub:'Your family’s records are still yours.',
+    acts:[{label:'Read them', act:'termsRead', kind:'soft'},{label:'Close', act:'termsClose', kind:'quiet'}]});
+}
+function termsClose(){
+  // Only the person it was said to: a strip left on the page never answers for whoever signs in next.
+  let u=null; try{ u=window.LL.auth.currentUser; }catch(e){}
+  if(u && _termsAsk===u.uid){
+    markSeen('terms_'+TERMS_EDITION);
+    try{ if(window.LL.saveTermsSeen) window.LL.saveTermsSeen(u.uid,TERMS_EDITION); }catch(e){}
+  }
+  render();
+}
+function termsRead(){
+  // The way goodReadCard opens a page: the iPhone and Android apps take target=_blank into their own browser.
+  const a=document.createElement('a'); a.href='/terms/'; a.target='_blank'; a.rel='noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+  termsClose();
+}
 /* ---- Child stage: the home grows up with the baby. Quick log reshapes by age (feed/nappy/pump
    recede behind "More" once they are a toddler); reversible per baby. ---- */
 function actBtn(onclick,bg,c,ico,label,hint){ return `<button class="action" onclick="${onclick}"><div class="ico" style="background:${bg};color:${c}">${ico}</div><div class="label">${label}</div><div class="hint">${hint}</div></button>`; }
@@ -13778,6 +13825,7 @@ function renderPlanningPartnerHome(p){
     <div class="greeting-sub" style="margin-bottom:10px">${listSub}</div>
     ${rows}
     ${canWrite?`<div class="field" style="margin-top:10px"><label>Add your own</label><input id="pcNew" placeholder="e.g. Dentist check" onkeydown="if(event.key==='Enter')addPrecon()"></div>`:''}
+    ${consentBanners()?'':termsNote()}
     ${readCards?`<div class="sec-title" style="margin-top:18px">Ways to support</div>${readCards}`:''}
     ${goodReadCard('planning')}
     <div class="preg-disclaim">Informational only, not medical or fertility advice.</div>
@@ -13841,6 +13889,7 @@ function renderPlanningHome(){
     <button class="btn-ghost" onclick="openPeriodUpdate()" style="margin-top:2px">🗓️ My period started</button>
     <button class="btn-ghost" onclick="openPlanningSetup()" style="margin-top:2px;color:var(--ink-soft)">Cycle details</button>
     ${lookBackCard+rangeCard+doctorCard+obsBlock+reportCard}
+    ${consentBanners()?'':termsNote()}
     ${goodReadCard('planning')}
     ${(window.CubbyGuide&&CubbyGuide.homeCard)?CubbyGuide.homeCard(false):''}
     <div class="sec-title">Getting your body ready</div>
@@ -15012,6 +15061,7 @@ function renderPregHome(){
       <div class="preg-card" onclick="openWeekDetail('baby')" style="cursor:pointer"><div class="pc-ico">👶</div><div style="flex:1;min-width:0"><div class="pc-t">Baby this week</div><div class="pc-b">${escapeHtml(homeDev)}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>
       ${carrier?`<div class="preg-card" onclick="openWeekDetail('you')" style="cursor:pointer"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">You this week</div><div class="pc-b">${escapeHtml(homeFeel)}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>`:''}
     </div>`:`<div class="preg-card" onclick="openWeekDetail('early')" style="cursor:pointer"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">Early days</div><div class="pc-b">Week-by-week guidance appears from week 4. Tap for more.</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>`}
+    ${consentBanners()?'':termsNote()}
     ${pregWeeksCalendarRow()}
     ${na?`<div class="next-appt" onclick="openVisitPrep('${hArg(na.id)}')">
       <div class="pc-ico" style="background:var(--preg-soft)">📅</div>
