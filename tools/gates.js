@@ -589,6 +589,10 @@ const TREE = [
      Offline: a TestFlight text log and a simulator .ips of one crash share a signature, known/new/regressed
      follow the build numerically, each alert fires once, and no tester address reaches a report. */
   { name: 'crash-watch',    cmd: ['node', 'tools/crash_watch.js', '--self-test'] },
+  /* screen-plain: the launch smoke's eyes. tools/screen_plain.js says whether a simulator picture is one plain colour
+     or still the launch picture; the self-test also holds tools/ios_launch_smoke.sh to asking it on both starts, to
+     waiting for a quiet Mac, and to exit 75 ("too busy, no verdict") being its own code. */
+  { name: 'screen-plain',   cmd: ['node', 'tools/screen_plain.js', '--self-test'] },
   /* daily-watch: is the app up, does sign-in pass, are the numbers written (tools/daily_watch.js, launchd
      com.cubby.daily-watch). Offline: every verdict from fixtures, and a known problem is not news twice. */
   { name: 'daily-watch',    cmd: ['node', 'tools/daily_watch.js', '--self-test'] },
