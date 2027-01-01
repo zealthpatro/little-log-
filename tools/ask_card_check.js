@@ -48,7 +48,7 @@ const EXPECTED_CALLS = 3;
 // Counted across every app/*.js, so a card hand-written in any other module is seen too.
 const MODULE_CEILING = 3;
 // The four tabs that open with a coach mark, and what each real call site must hand the card.
-const COACH_TABS = ['album', 'health', 'home', 'log'];
+const COACH_TABS = ['album', 'album', 'health', 'home', 'home', 'log', 'log'];   // three of them twice: the bar from before and Today's bar (homeAnswer) each have their own words for Home, the photos' place and the log's page
 const INSTALL_SPEC = { tint: 'feed', icon: 'addHome', btn: { act: 'addToHomeScreen', compact: true }, close: { label: 'Not now', act: 'dismissTip', args: ['install'] } };
 // What the team's card looks like when config names one (serverCard runs against this, check 13).
 const SERVER_CFG = { id: 'night-feeds', tint: 'sleep', icon: 'moon', title: 'Night feeds, shared', body: 'How two of you can split the nights.',
@@ -518,7 +518,7 @@ const MUTATIONS = [
   ['Got it dismisses the word "tab", not the tab', 13, swap("act:'dismissCoach', args:[tab]}", "act:'dismissCoach', args:['tab']}")],
   ['the coach mark loses its Got it', 13, swap("close:{label:'Got it', act:'dismissCoach'", "close:{act:'dismissCoach'")],
   ['the coach mark\'s title and sentence swapped', 13, swap('title, body:text, close:', 'title:text, body:title, close:')],
-  ['a coach mark on a tab the spec does not name', 13, swap("coachMark('home',", "coachMark('homes',")],
+  ['a coach mark on a tab the spec does not name', 13, swap("coachMark('home','Last feed", "coachMark('homes','Last feed")],
   ['the install button loses compact', 13, swap("act:'addToHomeScreen', compact:true}", "act:'addToHomeScreen'}")],
   ['the install icon misspelt', 13, swap("icon:'addHome'", "icon:'addhome'")],
   ['the install tint misspelt', 13, swap("al.install += askCard({tint:'feed'", "al.install += askCard({tint:'fed'")],

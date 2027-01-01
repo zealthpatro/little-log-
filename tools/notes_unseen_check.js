@@ -17,6 +17,10 @@
  * Today's lane carries last night's notes the way it already carries a pin, so the badge and the
  * cards below it are talking about the same thing.
  *
+ * BOTH homes draw this surface, so every row runs twice: on the Home from before and on Today. "Up"
+ * on the Home from before means above the today strip, "at the bottom" means under it. Today has no
+ * strip: up is under the answer and above the quick log, at the bottom is after the three doors.
+ *
  * The clock here is pinned to 06:00, so "the 11pm note" is genuinely on the previous calendar day.
  * It is also MOVABLE mid-run (window.__clockShift), because half of what this gate is for is what
  * happens on a repaint that crosses midnight without a reload.
@@ -31,6 +35,7 @@ const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 const BASE = process.argv[2];
 if (!BASE) { console.error('usage: node tools/notes_unseen_check.js <base-url>   e.g. http://localhost:9473'); process.exit(2); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const { homeBefore, BEFORE } = require('../test/helpers/home-before.js');
 const DAY = 86400000, HOUR = 3600000;
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         got: ' + JSON.stringify(x) : '')); } };
@@ -38,7 +43,6 @@ const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { 
 // 06:00, the hour the morning parent picks the phone up. Last night's 11pm is a different calendar
 // day from here, which is the whole point.
 const CLOCK = (() => { const d = new Date(); d.setHours(6, 0, 0, 0); return d.getTime(); })();
-const OFFSET = CLOCK - Date.now();
 const now = CLOCK;
 
 const seed = (over) => Object.assign({
@@ -68,7 +72,9 @@ const PROBE = `(function(){
   var sc=document.getElementById('scroll');
   var badge=sc.querySelector('.ds-badge'), head=sc.querySelector('.ds-day');
   return {
-    order: [].slice.call(sc.querySelectorAll('#daySurface, .today-strip')).map(function(n){return n.id||n.className;}),
+    order: [].slice.call(sc.querySelectorAll('#daySurface, .today-strip, section.td-answer, .actions, .td-doors')).map(function(n){
+      return n.id==='daySurface'?'daySurface':n.matches('.today-strip')?'today-strip':n.matches('section.td-answer')?'td-answer':n.matches('.td-doors')?'td-doors':'actions';
+    }),
     badge: badge?badge.textContent.trim():null,
     head: head?head.textContent.trim():null,
     cards: sc.querySelectorAll('.note-card').length,
@@ -80,12 +86,30 @@ const PROBE = `(function(){
     unseenIds: unseenNotes().map(function(n){return n.id;})
   };
 })()`;
-const DOWN = ['today-strip', 'daySurface'], UP = ['daySurface', 'today-strip'];
+/* Where the surface stands, told by the landmarks the home it is on really draws (PROBE's order, top
+   to bottom). Only the named ones are compared, and each must be there exactly once, in this order: a
+   landmark that is missing, or a surface drawn twice, is a fail and never a pass. */
+const stands = (r, names) => JSON.stringify(r.order.filter((x) => names.indexOf(x) > -1)) === JSON.stringify(names);
+const PLACE = {
+  before: {
+    up: ['daySurface', 'today-strip'], upSays: 'above the today strip',
+    down: ['today-strip', 'daySurface'], downSays: 'under the today strip',
+  },
+  today: {
+    up: ['td-answer', 'daySurface', 'actions'], upSays: 'under the answer, above the quick log',
+    down: ['td-answer', 'actions', 'td-doors', 'daySurface'], downSays: 'after the three doors',
+  },
+};
 const where = (r) => JSON.stringify(r.order);
 
-(async () => {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
-  const page = await browser.newPage();
+// One home, every row. A context of its own, so neither home reads what the other left on the phone.
+async function suite(browser, today) {
+  const at = PLACE[today ? 'today' : 'before'];
+  const okUp = (n, r, p) => ok(n + ' [' + (p || at).upSays + ']', stands(r, (p || at).up), where(r));
+  const okDown = (n, r, p) => ok(n + ' [' + (p || at).downSays + ']', stands(r, (p || at).down), where(r));
+  console.log('\n=== ' + (today ? 'Today' : 'the Home from before') + ' ===');
+  const ctx = await browser.createBrowserContext();
+  const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
   // The shift is read on every call rather than closed over, so a test can move the clock forward
@@ -96,9 +120,10 @@ const where = (r) => JSON.stringify(r.order);
     function D(...a) { return a.length === 0 ? new R(R.now() + window.__clockShift) : new R(...a); }
     D.prototype = R.prototype; D.now = () => R.now() + window.__clockShift; D.parse = R.parse; D.UTC = R.UTC;
     window.Date = D;
-  }, OFFSET);
+  }, CLOCK - Date.now());   // worked out per run, so both homes open at 06:00
+  if (!today) await homeBefore(page);
   await page.setViewport({ width: 390, height: 844 });
-  await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
+  await page.goto(BASE + '/app/?e2e=1' + (today ? '' : BEFORE), { waitUntil: 'networkidle2', timeout: 40000 });
   await page.evaluate(() => localStorage.setItem('cubby-quick-uid', 'local'));
 
   // A full boot, because the marker is read from localStorage on the first paint and half of what is
@@ -118,12 +143,24 @@ const where = (r) => JSON.stringify(r.order);
     state.notes = ns; view = 'home'; go('home'); render(); return eval(p);
   }, notes, PROBE);
 
+  console.log('\n0. which home this run is on');
+  {
+    await load(seed());
+    const h = await page.evaluate((p) => Object.assign(eval(p), {
+      bar: [].slice.call(document.querySelectorAll('.nav .nav-btn')).map((n) => n.innerText.trim()).join(' | '),
+      todayOn: typeof todayOn === 'function' && todayOn(),
+    }), PROBE);
+    ok('the bar is the one of ' + (today ? 'Today' : 'the Home from before'), h.bar === (today ? 'Today | Moments | Health' : 'Home | Log | Album | Health') && h.todayOn === today, { bar: h.bar, todayOn: h.todayOn });
+    const has = (x) => h.order.indexOf(x) > -1;
+    ok('and Home draws that frame', today ? has('td-answer') && has('actions') && has('td-doors') && !has('today-strip') : has('today-strip') && !has('td-answer') && !has('td-doors'), h.order);
+  }
+
   console.log('\n1. the 11pm handover, opened at six the next morning');
   {
     await load(seed({ notes: [LAST_NIGHT] }));
     const r = await paint([LAST_NIGHT]);
     ok('it is still new seven hours later', r.unseen === 1, r);
-    ok('so the day surface comes up above the today strip', where(r) === JSON.stringify(UP), where(r));
+    okUp('so the day surface comes up', r);
     ok('and the lane header says one is new', r.badge === '1 new', r.badge);
     // The half a badge alone cannot do. Before this the header counted a note the lane below it did
     // not render, which is worse than silence: it says something is waiting and hides it.
@@ -136,7 +173,7 @@ const where = (r) => JSON.stringify(r.order);
   console.log('\n2. reading it is what puts it down, and it stays down over a reboot');
   {
     const r = await page.evaluate((p) => { openNoteView('n1'); closeSheet(); render(); return eval(p); }, PROBE);
-    ok('the surface demotes the moment she opens it', where(r) === JSON.stringify(DOWN), where(r));
+    okDown('the surface demotes the moment she opens it', r);
     ok('nothing is asking for attention', r.unseen === 0 && !r.badge && !r.dots, r);
     ok('but the note is still there to read again', r.cards === 1, r);
     // The day key used to make this true by accident on the second day and false in between. A read
@@ -145,7 +182,7 @@ const where = (r) => JSON.stringify(r.order);
     await sleep(1500);
     const r2 = await paint([LAST_NIGHT]);
     ok('and it is still read after a full reload', r2.unseen === 0 && !r2.badge, r2);
-    ok('with the surface still at the bottom', where(r2) === JSON.stringify(DOWN), where(r2));
+    okDown('with the surface still at the bottom', r2);
   }
 
   console.log('\n3. the edge of the window');
@@ -169,7 +206,7 @@ const where = (r) => JSON.stringify(r.order);
     await load(seed());
     const r = await paint([]);
     ok('no notes means nothing is new', r.unseen === 0, r);
-    ok('the surface sits at the bottom where it belongs', where(r) === JSON.stringify(DOWN), where(r));
+    okDown('the surface sits at the bottom where it belongs', r);
     ok('and the lane says so in plain words', r.empty === true && r.cards === 0, r);
   }
 
@@ -177,13 +214,13 @@ const where = (r) => JSON.stringify(r.order);
   {
     const mine = await paint([{ id: 'm1', text: 'Bottles sterilised.', createdBy: 'local', createdByName: 'Me', audience: 'circle', at: backAt(1, 23), day: dayKeyOf(backAt(1, 23)) }]);
     ok('my own note from last night is not news to me', mine.unseen === 0 && !mine.badge, mine);
-    ok('and cannot bring the surface up', where(mine) === JSON.stringify(DOWN), where(mine));
+    okDown('and cannot bring the surface up', mine);
     ok('though it is still in the lane to read', mine.cards === 1, mine);
 
     const other = await paint([{ id: 'p1', text: 'not for me', createdBy: 'other', createdByName: 'Papa Bear', audience: 'someone-else', at: backAt(1, 23), day: dayKeyOf(backAt(1, 23)) }]);
     ok('a note private to a third member is never counted', other.unseen === 0, other);
     ok('never rendered', other.cards === 0, other);
-    ok('and cannot bring the surface up', where(other) === JSON.stringify(DOWN), where(other));
+    okDown('and cannot bring the surface up', other);
   }
 
   console.log('\n6. a note that syncs in stamped earlier than one already read');
@@ -199,7 +236,7 @@ const where = (r) => JSON.stringify(r.order);
       render(); return eval(p);
     }, PROBE);
     ok('the older note is still unread', r.unseen === 1, r);
-    ok('it brings the surface back up', where(r) === JSON.stringify(UP), where(r));
+    okUp('it brings the surface back up', r);
     ok('and it is the one carrying the dot', r.dots === 1, r);
   }
 
@@ -227,7 +264,7 @@ const where = (r) => JSON.stringify(r.order);
     await load(seed({ notes: [LAST_NIGHT] }), stale);
     const r = await paint([LAST_NIGHT]);
     ok('an old {d, ids} written under yesterday still counts as read', r.unseen === 0, r);
-    ok('so nothing is re-announced on upgrade', !r.badge && where(r) === JSON.stringify(DOWN), where(r));
+    ok('so nothing is re-announced on upgrade [' + at.downSays + ']', !r.badge && stands(r, at.down), { badge: r.badge, order: r.order });
 
     await load(seed({ notes: [LAST_NIGHT] }), ['n1']);
     const r2 = await paint([LAST_NIGHT]);
@@ -305,13 +342,13 @@ const where = (r) => JSON.stringify(r.order);
     await load(seed());
     const fresh = await paint([{ id: 'pin1', text: 'Bottles are sterilised, top shelf.', pinned: true, createdBy: 'other', createdByName: 'Papa Bear', audience: 'circle', at: backAt(1, 23), day: dayKeyOf(backAt(1, 23)) }]);
     ok('a pin left last night is genuinely new this morning', fresh.unseen === 1 && fresh.badge === '1 new', fresh);
-    ok('and brings the surface up once', where(fresh) === JSON.stringify(UP), where(fresh));
+    okUp('and brings the surface up once', fresh);
     // It is both a pin and a carried unread note, and the lane draws each of those lists. Once.
     ok('and it appears exactly once, not once per list that claims it', fresh.cards === 1, fresh);
 
     const old = await paint([{ id: 'pin2', text: 'Formula is in the top cupboard.', pinned: true, createdBy: 'other', createdByName: 'Papa Bear', audience: 'circle', at: now - 5 * DAY, day: dayKeyOf(now - 5 * DAY) }]);
     ok('a pin left five days ago is not news', old.unseen === 0 && !old.badge, old);
-    ok('it cannot hold the surface at the top every morning', where(old) === JSON.stringify(DOWN), where(old));
+    okDown('it cannot hold the surface at the top every morning', old);
     ok('but it still stands in the lane, which is what a pin is for', old.cards === 1, old);
   }
 
@@ -340,7 +377,7 @@ const where = (r) => JSON.stringify(r.order);
     await page.evaluate((s) => { window.__clockShift = s; }, backAt(0, 23, 50) - Date.now());
     const before = await paint([EVENING]);
     ok('at ten to midnight it is new', before.unseen === 1 && before.badge === '1 new', before);
-    ok('the ring is on the card and the surface is up', before.dots === 1 && where(before) === JSON.stringify(UP), where(before));
+    ok('the ring is on the card and the surface is up [' + at.upSays + ']', before.dots === 1 && stands(before, at.up), { dots: before.dots, order: before.order });
     ok('under a heading that says Today', before.head === 'Today', before.head);
 
     const after = await page.evaluate((s, p) => { window.__clockShift = s; render(); return eval(p); }, backAt(-1, 0, 15) - Date.now(), PROBE);
@@ -351,7 +388,7 @@ const where = (r) => JSON.stringify(r.order);
     ok('and the lane never says "Nothing yet today" over it', after.empty === false, after);
     ok('the heading rolls to the new day on its own, with no tab switch', after.head === 'Today', after.head);
     ok('the byline says which night it was left', /· Yesterday$/.test(after.bylines[0] || ''), after.bylines);
-    ok('and the surface and the badge still agree with each other', where(after) === JSON.stringify(UP), where(after));
+    okUp('and the surface and the badge still agree with each other', after);
   }
 
   console.log('\n13. the order the lane is read in, and what a byline may say');
@@ -407,15 +444,18 @@ const where = (r) => JSON.stringify(r.order);
       return { quiet: !!g && /keeping things quiet/.test(g.textContent), holding: typeof myLossHolding === 'function' && !!myLossHolding() };
     });
     ok('the seed really does put her on the quiet path', quiet.holding && quiet.quiet, quiet);
+    // Her quiet home keeps the frame from before even while Today is on (the .greeting-sub line above is
+    // part of it), so on both runs this half is read against the today strip.
+    ok('and it is the frame from before that holds her', r.order.indexOf('today-strip') > -1 && r.order.indexOf('td-answer') < 0, r.order);
     ok('the note is genuinely unread', r.unseen === 1, r);
-    ok('but nothing is pushed to the top of her home', where(r) === JSON.stringify(DOWN), where(r));
+    okDown('but nothing is pushed to the top of her home', r, PLACE.before);
     ok('and it is still there for her, further down, whenever she wants it', r.cards === 1, r.texts);
 
     // The same morning without the loss holding, so the assertion above is about that path and not
     // about something else having quietly stopped working.
     await load(seed({ notes: [LAST_NIGHT] }));
     const r2 = await paint([LAST_NIGHT]);
-    ok('an ordinary morning still lifts it', where(r2) === JSON.stringify(UP), where(r2));
+    okUp('an ordinary morning still lifts it', r2);
   }
 
   console.log('\n15. the byline is read off ONE clock, the reader\'s');
@@ -475,6 +515,12 @@ const where = (r) => JSON.stringify(r.order);
   }
 
   ok('no page errors throughout', errs.length === 0, errs.slice(0, 3));
+  await ctx.close();
+}
+
+(async () => {
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
+  for (const today of [false, true]) await suite(browser, today);
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   console.log(fail ? 'NOTES-UNSEEN: FAIL' : 'NOTES-UNSEEN: PASS');

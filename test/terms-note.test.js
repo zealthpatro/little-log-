@@ -17,7 +17,9 @@
  *   E  it waits: quiet hours, a dose that is due, a request that needs an answer
  *   F  Read them opens /terms/ the way our other pages open (in the iPhone app: its own browser, marked in=app)
  *
- *   node test/terms-note.test.js <base url of this tree's server> [--self-test] [--shots=<dir>]
+ *   node test/terms-note.test.js <base url of this tree's server> [--self-test] [--shots=<dir>] [--home-before]
+ * Both homes draw it, so it runs twice in tools/gates.js: on Today, as the code has it, and with --home-before on the
+ * Home from before (test/helpers/home-before.js). Row P reads what she came for on the home it was sent to.
  * --self-test breaks a copy of the page one way at a time: each must turn its own row red. Fictional family (Bo).
  */
 'use strict';
@@ -25,6 +27,7 @@ const fs = require('fs');
 const path = require('path');
 const puppeteer = require('puppeteer-core');
 const { downloadBehavior } = require('../tools/gate_downloads.js');
+const { homeAsAsked, homeIsAsAsked, ASKED, ASKED_NAME, BEFORE_ASKED } = require('./helpers/home-before.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const ARGS = process.argv.slice(2);
 const BASE = (ARGS.find((a) => /^http/.test(a)) || 'http://localhost:8080').replace(/\/$/, '');
@@ -76,7 +79,8 @@ async function run(browser, page, say, only) {
       D.prototype = R.prototype; D.now = () => R.now() + shift; D.parse = R.parse; D.UTC = R.UTC; window.Date = D;
       if (ios) { window.__opened = []; window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'ios', isPluginAvailable: () => true, Plugins: { Browser: { open: (x) => { window.__opened.push(x.url); return Promise.resolve(); } } } }; }
     }, d.getTime() - Date.now(), !!o.ios);
-    const url = BASE + '/app/?e2e=1';
+    await homeAsAsked(p);
+    const url = BASE + '/app/?e2e=1' + ASKED;
     await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await p.waitForFunction(() => typeof render === 'function' && window.CubbyTeachData && window.CubbyTeachData.rows, { timeout: 30000 });
     await p.evaluate((s) => {
@@ -126,6 +130,7 @@ async function run(browser, page, say, only) {
     ['Y', async () => { const c = cycle(PAGE, PRIVACY); ok('Y the app keeps her cycle, and the privacy page says so', c.keeps && c.told || !c.keeps && !c.told, c); }],
     ...['baby', 'pregnancy', 'trying'].map((stage) => ['A', async () => {
       const p = await phone({ stage }); const s = await p.see();
+      if (stage === 'baby') ok('(A the home it was sent to grade is up: ' + ASKED_NAME + ')', await homeIsAsAsked(p) && !!(await p.$(BEFORE_ASKED ? '#scroll .since-row' : '#scroll .home-answer')));
       ok('A ' + stage + ': said once, in the same words', s.n === 1 && s.text === WORDS, s); await p.done();
     }]),
     ...[[320, false], [320, true], [390, false], [390, true]].flatMap(([width, dark]) => ['baby', 'pregnancy'].map((stage) => ['W', async () => {
@@ -148,7 +153,7 @@ async function run(browser, page, say, only) {
       await p.evaluate(() => { state.lossHolding = null; if (!state.babies.length) state.pregnancy = { stage: 'pregnant', dueDate: Date.now() + 120 * 86400000, bornBabyId: null, createdAt: Date.now() }; go('home'); }); await sleep(300);
       ok('G ' + stage + ': it comes once she has moved on', (await p.see()).n === 1, await p.see()); await p.done();
     }]),
-    ...[['pregnancy', '.week-hero, .preg-cards'], ['trying', '.preg-card, .btn-ghost'], ['baby', '.since-row, .actions']].map(([stage, sel]) => ['P', async () => {
+    ...[['pregnancy', '.week-hero, .preg-cards'], ['trying', '.preg-card, .btn-ghost'], ['baby', BEFORE_ASKED ? '.since-row, .actions' : '.td-row, .actions, .td-day']].map(([stage, sel]) => ['P', async () => {
       const p = await phone({ stage, answer: null }); const tops = () => p.evaluate((q) => [...document.querySelectorAll('#scroll ' + q.split(', ').join(', #scroll '))].map((e) => Math.round(e.getBoundingClientRect().top)).slice(0, 4), sel);
       const was = await tops(), none = (await p.see()).n; await p.evaluate(() => { window.cubbyTermsSeen('local', '', true); render(); }); await sleep(300); const is = await tops();
       ok('P ' + stage + ': a late answer moves nothing above it', none === 0 && (await p.see()).n === 1 && was.length > 1 && JSON.stringify(was) === JSON.stringify(is), { none, was, is }); await p.done();
@@ -206,6 +211,7 @@ const MUTANTS = [
   ['it is said while she is held after a loss', " || myLossHolding()) return '';", ") return '';", /^G baby, after a loss: nothing/],
   ['it is spent while she is held', " || myLossHolding()) return '';", ") return ''; if(myLossHolding()){ markSeen('terms_'+TERMS_EDITION); return ''; }", /^G baby, after a loss: it comes/],
   ['it stands above the week', '<div class="greeting">${pregGreeting()}</div>', '<div class="greeting">${pregGreeting()}</div>${termsNote()}', /^P pregnancy/],
+  ['on Today it stands above the quick logs', "top:slot('top'), quick:quickBlock,", "top:slot('top'), quick:termsNote()+quickBlock,", /^P baby/],
   ['Close answers for whoever is signed in', 'if(u && _termsAsk===u.uid){', 'if(u){', /^U closed/],
   ['the link opens over the app', "a.href='/terms/'; a.target='_blank';", "a.href='/terms/';", /^F Read them/]
 ];

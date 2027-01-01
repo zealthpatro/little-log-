@@ -284,6 +284,7 @@ const TREE = [
   { name: 'birth-weight',   cmd: ['node', 'tools/birth_weight_check.js', 'url'] },
   { name: 'nappy-note',      cmd: ['node', 'tools/nappy_note_check.js', 'url'] },
   { name: 'poster-beat',     cmd: ['node', 'tools/poster_second_beat_check.js', 'url'] },
+  { name: 'poster-beat-before', cmd: ['node', 'tools/poster_second_beat_check.js', 'url', '--home-before'] }, // the same, on the Home from before (test/helpers/home-before.js)
   { name: 'poster-layout',   cmd: ['node', 'tools/poster_layout_check.js', 'url'] },
   { name: 'album-copy',      cmd: ['node', 'tools/album_copy_check.js', '--self-test'] },   // Album copy (T51): no em dash, possessive inside the bold name; seen red on 4db9d98e
   { name: 'grow-video',      cmd: ['node', 'test/grow-video.test.js', 'url'] },   // Watch them grow (6A): seen red on 6731b9de before the feature, 16 of 25 failing
@@ -292,6 +293,7 @@ const TREE = [
   { name: 'vax-cal-row',     cmd: ['node', 'tools/vax_cal_row_check.js', 'url'] },
   { name: 'reminders-row',   cmd: ['node', 'tools/reminders_row_check.js', 'url'] },
   { name: 'wake-window',     cmd: ['node', 'tools/wake_window_voice_check.js', 'url', '--self-test'] },
+  { name: 'wake-window-before', cmd: ['node', 'tools/wake_window_voice_check.js', 'url', '--self-test', '--home-before'] }, // the same, on the Home from before
   /* Today's rhythm (spec 2026-12-24): the hand-over note is an allowlist, planted medicine, mood and pregnancy entries
      never reach it; midnight, a clock change and twins. Pure node, plus the sheet's and the card's own code from index.html
      run in node. Every broken copy listed in the file seen red. */
@@ -311,6 +313,7 @@ const TREE = [
   { name: 'wording',        cmd: ['node', 'tools/wording_check.js', 'url'] },
   { name: 'week-detail',     cmd: ['node', 'tools/week_detail_check.js', 'url'] },   // every week-detail line sourced and text-locked; partner heading; nothing after a loss
   { name: 'timer-banner',    cmd: ['node', 'tools/timer_banner_tap_check.js', 'url'] },
+  { name: 'timer-banner-before', cmd: ['node', 'tools/timer_banner_tap_check.js', 'url', '--home-before'] }, // the same, on the Home from before
   { name: 'jaundice',        cmd: ['node', 'tools/jaundice_symptom_check.js', 'url'] },
   /* The ask card, tapped for real: a coach mark's Got it and the install card's Not now remember what they
      should, and Add to home screen reaches the guided install. The static ask-card gate holds the markup.
@@ -329,6 +332,7 @@ const TREE = [
   { name: 'relative-when',   cmd: ['node', 'tools/relative_when_check.js', 'url'] },
   { name: 'gest-age',        cmd: ['node', 'tools/gest_age_at_birth_check.js', 'url'] },
   { name: 'night-home',      cmd: ['node', 'tools/night_home_check.js', 'url'] },
+  { name: 'night-home-before', cmd: ['node', 'tools/night_home_check.js', 'url', '--home-before'] }, // the same, on the Home from before
   { name: 'yesterday-card',  cmd: ['node', 'tools/yesterday_card_check.js', 'url'] },
   { name: 'head-circ',       cmd: ['node', 'tools/head_circ_check.js', 'url'] },
   { name: 'preg-archive',    cmd: ['node', 'tools/preg_archive_check.js', 'url'] },
@@ -511,8 +515,13 @@ const TREE = [
   /* One card at a time on Home, and the contextual prompts (boards 6 and 7A): one proactive card, live state
      never rationed, one prompt a day, quiet hours, fever days, Not-now twice. Seen red on main 747bfdfe. */
   { name: 'home-one-card',  cmd: ['node', 'test/home-one-card.test.js', 'url'] },
+  /* The new Today, its bar and logging that remembers, behind two switches: Today and its bar are on in the code, logging
+     that remembers is off in it. Switched off, nothing of app/today.js runs on any screen. --self-test: every broken copy
+     has to turn its own rows red. */
+  { name: 'new-home',       cmd: ['node', 'test/new-home.test.js', 'url', '--self-test'], mut: mutOf('test/new-home.test.js', MUT_APP, 'tools/stack_contract.js') },   // its gaps are read by the stack gate's own reader
   /* "We've updated our terms": once, for whoever was here before; and the note's date is the date on terms/. */
   { name: 'terms-note',     cmd: ['node', 'test/terms-note.test.js', 'url'] },
+  { name: 'terms-note-before', cmd: ['node', 'test/terms-note.test.js', 'url', '--home-before'] }, // the same, on the Home from before (test/helpers/home-before.js)
   { name: 'terms-note-mut', cmd: ['node', 'test/terms-note.test.js', 'url', '--self-test'], mut: mutOf('test/terms-note.test.js', MUT_APP, 'terms/index.html', 'privacy/index.html'), mutOnly: true },
   /* "The default config renders the same home as before, and a locked widget survives any config" (ADR-001 item 5,
      step C; steps A and B are tools/config_check.js and the markers in renderHome). 16 fictional households boot in a
@@ -526,6 +535,7 @@ const TREE = [
      mutants of the app (each served from its own temp copy), nine of the reader and three of the harness, each red
      on the assertion it names, after an unmutated control. Seen red on d366bcde with the markers taken out (3,213 of 7,268). */
   { name: 'home-same',      cmd: ['node', 'test/home-same.test.js', 'url', '--self-test'], mut: mutOf('test/home-same.test.js', MUT_APP, 'docs/config-app.json') },
+  { name: 'home-same-before', cmd: ['node', 'test/home-same.test.js', 'url', '--self-test', '--home-before'], mut: mutOf('test/home-same.test.js', MUT_APP, 'docs/config-app.json') },   // the same documents, on the Home from before
   /* iPhone 1.0 shows no Pro (founder via the CEO, 4 Dec 2026): every tab and the Settings, Reminders and visit
      summary sheets carry no Pro word in the iPhone app, the sheet never opens, and the same sweep finds Pro on
      the web and Android. Seen red on df7bf4d6 and on 2294bc83 (the Offers row). */
@@ -828,6 +838,8 @@ const EMU_GATES = [
   { name: 'closed-tab-mut', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=closed'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'links-tidy-emu', self: ['node', 'test/links-tidy-emulator.test.js'] }, // tidying her invite links holds nothing up, and a used link is still tidied away (real client, real rules)
   { name: 'links-tidy-mut', self: ['node', 'test/links-tidy-emulator.test.js', '--self-test'], mut: mutOf('test/links-tidy-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'home-way-back', self: ['node', 'test/home-way-back-emulator.test.js'] }, // config/app switches Today and its bar off again: a signed-in phone may read it, an open phone turns, one with no connection keeps what it had (real client, real rules)
+  { name: 'home-way-back-mut', self: ['node', 'test/home-way-back-emulator.test.js', '--self-test'], mut: mutOf('test/home-way-back-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'close-offline', self: ['node', 'test/close-offline-emulator.test.js'] }, // a pregnancy she closes with no signal stays closed after Cubby closes too: server, her phone, her second phone
   { name: 'close-offline-mut', self: ['node', 'test/close-offline-emulator.test.js', '--self-test'], mut: mutOf('test/close-offline-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'terms-note-emu', self: ['node', 'test/terms-note-emulator.test.js'] }, // closed on one phone, the word about our terms is not said on her other one (real SDK, real rules, real sign-up dates)

@@ -81,7 +81,8 @@
     activity: {
       line: 'Tummy time, baths, walks, and the photos with them',
       what: 'Tummy time, a bath, a walk, or just a line about the day. Add a photo if you took one.',
-      get: 'The photo lands in your Album, ready to become something you keep.'
+      get: 'The photo lands in your Album, ready to become something you keep.',
+      getToday: 'The photo lands in Moments, ready to become something you keep.'   // with Today's bar, which calls the photos' place Moments (app/today.js)
     },
     measure: {
       line: 'A gentle curve you can bring to your doctor',
@@ -383,7 +384,7 @@
     var body = swatch(found, 'lg-chico')
       + '<div class="lg-h">' + esc(found.label) + '</div>'
       + '<div class="lg-what">' + esc(CH[key].what) + '</div>'
-      + '<div class="lg-get">' + esc(CH[key].get) + '</div>'
+      + '<div class="lg-get">' + esc((CH[key].getToday && typeof window.todayOn === 'function' && window.todayOn()) ? CH[key].getToday : CH[key].get) + '</div>'
       + '<div class="lg-acts">'
       + '<button class="lg-try" style="' + tryStyle + '" onclick="CubbyGuide.tryIt(\'' + key + '\')">Try it</button>'
       + (hasRead ? '<button class="lg-read" onclick="CubbyGuide.read(\'' + slug + '\')">Quick read</button>' : '')

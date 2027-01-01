@@ -27,6 +27,11 @@
  *   PORT=9346 node tools/serve.js &
  *   node tools/timer_banner_tap_check.js http://localhost:9346
  *
+ * BOTH HOMES (29 Dec 2026). The banner and its sheet are the same code on Today and on the Home from before, so this
+ * file runs twice in tools/gates.js: as the code has it (Today), and with --home-before (the gate timer-banner-before).
+ * One thing differs: Today draws no middle dot before "change" (the pair's dot is there at no size), so section 18
+ * reads the line the dot and "change" stand on, not the top of a box that Today's dot does not have.
+ *
  * SELF-TEST, measured rather than asserted. Every fix below was reverted ON ITS OWN in a scratch
  * copy served on its own port (serve.js COPIED, never symlinked: __dirname resolves through a
  * symlink and serves the original tree, which is the wrong-checkout trap this file exists to
@@ -51,6 +56,7 @@
  * "47 failed" as "47 things regressed".
  */
 const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
+const { homeAsAsked, homeIsAsAsked, ASKED, ASKED_NAME, BEFORE_ASKED } = require('../test/helpers/home-before.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BASE = process.argv[2];
 if (!BASE) { console.error('usage: node tools/timer_banner_tap_check.js http://localhost:<your-port>\n(no default: a default base URL is how a gate ends up grading another agent\'s checkout)'); process.exit(2); }
@@ -68,8 +74,8 @@ const section = async (title, fn) => {
 };
 
 // 03:12, the hour a mis-tap actually happens, and far enough from midnight that a nap started
-// forty minutes ago is still on the same calendar day.
-const CLOCK = (() => { const d = new Date(); d.setHours(3, 12, 0, 0); return d.getTime(); })();
+// forty minutes ago is still on the same calendar day. The day is pinned with it: Wednesday 16 December 2026.
+const CLOCK = new Date(2026, 11, 16, 3, 12, 0, 0).getTime();
 const OFFSET = CLOCK - Date.now();
 const now = CLOCK;
 
@@ -95,7 +101,8 @@ const feedSeed = (mins, over) => seed(Object.assign({ timers: { b1: { feed: { st
     window.Date = D;
   }, OFFSET);
   await page.setViewport({ width: 390, height: 844 });
-  await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
+  await homeAsAsked(page);
+  await page.goto(BASE + '/app/?e2e=1' + ASKED, { waitUntil: 'networkidle2', timeout: 40000 });
   await page.evaluate(() => localStorage.setItem('cubby-quick-uid', 'local'));
 
   const load = async (s) => {
@@ -196,6 +203,9 @@ const feedSeed = (mins, over) => seed(Object.assign({ timers: { b1: { feed: { st
     ok('setTimerStart exists', r.setStart === true, r);
     ok('timeStrip takes an onPick callback', r.strip3 === true, r);
     ok('the two correct sheets know whether they were chosen or triggered', r.correctArity === true, r);
+    const bar = await page.evaluate(() => Array.from(document.querySelectorAll('.nav .nav-btn')).map((b) => b.innerText.trim()).join(' | '));
+    ok('(this run is on ' + ASKED_NAME + ', by its switch and by its bar)',
+      (await homeIsAsAsked(page)) && bar === (BEFORE_ASKED ? 'Home | Log | Album | Health' : 'Today | Moments | Health'), bar);
   });
 
   await section('1. the banner is a control, not a read-out', async () => {
@@ -660,13 +670,21 @@ const feedSeed = (mins, over) => seed(Object.assign({ timers: { b1: { feed: { st
       const edit = document.querySelector('#scroll .active-banner .info .sub .tb-edit');
       const when = document.querySelector('#scroll .active-banner .info .sub .tb-when');
       if (!wrap || !edit || !when) return Object.assign(out, { missing: true });
-      const wr = wrap.getBoundingClientRect(), er = edit.getBoundingClientRect(), nr = when.getBoundingClientRect();
+      const er = edit.getBoundingClientRect(), nr = when.getBoundingClientRect();
       const lh = parseFloat(getComputedStyle(when).lineHeight) || 18;
-      return Object.assign(out, { ws: getComputedStyle(wrap).whiteSpace, whenWs: getComputedStyle(when).whiteSpace,
-        drop: Math.round(er.top - wr.top), whenLines: Math.round(nr.height / lh), whenText: when.textContent.trim(), lh: Math.round(lh) });
+      /* Which line each stands on, read at its middle. The dot is the text in front of "change" inside the pair. The
+         Home from before draws it; Today has it at no size, where its middle is the line's baseline: a few px under the
+         middle of "change" on the same line, and a whole line (lh) off it if "change" ever fell to the next one. */
+      const dotText = wrap.firstChild && wrap.firstChild.nodeType === 3 ? wrap.firstChild : null;
+      if (!dotText) return Object.assign(out, { missing: 'the dot' });
+      const rg = document.createRange(); rg.selectNodeContents(dotText);
+      const dr = rg.getBoundingClientRect(), mid = (r) => (r.top + r.bottom) / 2;
+      return Object.assign(out, { ws: getComputedStyle(wrap).whiteSpace, whenWs: getComputedStyle(when).whiteSpace, dot: dotText.textContent, dotDrawn: dr.height > 0,
+        drop: Math.round(mid(er) - mid(dr)), whenLines: Math.round(nr.height / lh), whenText: when.textContent.trim(), lh: Math.round(lh) });
     });
-    ok('the dot and "change" are one unbreakable pair', geo.ws === 'nowrap', geo);
-    ok('so "change" never falls to its own line under a trailing dot', geo.drop === 0, geo);
+    ok('the dot and "change" are one unbreakable pair', geo.ws === 'nowrap' && /^·\s*$/.test(geo.dot || ''), geo);
+    ok(BEFORE_ASKED ? 'the Home from before draws the dot' : 'Today draws no dot before "change"', geo.dotDrawn === BEFORE_ASKED, geo);
+    ok('so "change" never falls to its own line under a trailing dot', typeof geo.drop === 'number' && Math.abs(geo.drop) < geo.lh / 2, geo);
     /* The first fix for the orphaned dot pushed the break INSIDE the clock: "started 3:00" above
        "AM · change". A time split across two lines is worse than the problem being solved. */
     ok('and the clock time itself never splits across two lines', geo.whenWs === 'nowrap' && geo.whenLines === 1 && /^started \d{1,2}:\d{2} [AP]M$/.test(geo.whenText), geo);

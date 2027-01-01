@@ -1065,6 +1065,8 @@
     openWidgetWhoFor: 'The "Who is this for?" picker a home-screen widget or long-press link opens when it does not name one baby (twins). A step inside that link, never a place a parent navigates to: one title and the babies\' names, nothing to teach.',
     openVisitDone: 'Records a whole vaccine visit from its card. The capability, recording a vaccine, is taught on openVaccine.',
     openAlbumAdd: 'The camera button in the Album header. Labelled, and the Album tab tip says where it is. A menu of three taught things: a photo, a monthly photo, a moment.',
+    openPictureDoor: 'The baby\'s picture at the top, while the new Today is on. A menu of doors that are each taught where they lead; one line on Today says once that Settings moved there.',
+    openAllDays: 'The three labelled doors under the day on Today: All days, Rituals, Stats. The same pages the Log tab opens, which carry their own tab tip.',
     openAddMonthly: 'The month picker behind "Monthly photo" in the Add sheet. A step inside it.',
     openAlbumMomentAdd: 'The idea picker behind "Moment" in the Add sheet. The capabilities are openMomentDetail and openCreateMoment, both taught.',
     openAlbumPhoto: 'A tap on a photo in the Album. Opens that photo\'s own sheet; nothing to discover.',

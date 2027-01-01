@@ -1,6 +1,6 @@
 /* Cubby service worker.
    Bump CACHE on every deploy so old assets are cleared. */
-const CACHE = 'little-log-v561';
+const CACHE = 'little-log-v1014';
 const ASSETS = [
   '/app/',
   '/app/index.html',
@@ -31,6 +31,7 @@ const ASSETS = [
   '/app/native-bridge.js',
   '/app/since-rules.js',
   '/app/rhythm.js',
+  '/app/today.js',
   '/app/changed.js',
   '/app/widget-snapshot.js',
   // Cubby's own usage events: the allowlist (generated from workers/usage/core.mjs) and the tracker.

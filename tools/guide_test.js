@@ -694,16 +694,47 @@ async function chapterLabels(page) {
   // ---- 16. THE HOME ANSWERS ITS THREE QUESTIONS FIRST ------------------------------------------
   console.log('\n16. the three answers come before the day surface');
   page = await boot(browser, seed(45));
-  const order = await page.evaluate(() => {
-    go('home');
-    const html = document.getElementById('scroll').innerHTML;
-    const since = html.indexOf('since-row');
-    const day = html.indexOf('day-surface');
-    const quick = html.indexOf('Quick log');
-    return { since, day, quick, ok: since > -1 && day > -1 && since < day && quick < day };
-  });
-  check(order.ok, 'last feed / sleep / nappy render above the notes day-surface, and Quick log does too',
-    JSON.stringify(order));
+  /* Both homes on the one page: Today as the code has it, then the Home from before, turned on the way the
+     switch would turn it, then back. One of each kind is logged so there are three answers to place. No note
+     is waiting, which is the case where Quick log stands above the day surface on both. With an unread note
+     Today draws the surface above Quick log on purpose, so that case is asserted not to be this one. */
+  for (const today of [true, false]) {
+    const home = today ? 'Today' : 'the Home from before';
+    const order = await page.evaluate((onToday) => {
+      cubbyApplyConfig(onToday ? null : { rollout: { homeAnswer: 'off' } }, true);
+      const t = Date.now(), H = 3600000;
+      state.events = [
+        { id: 'o1', babyId: 'b1', type: 'feed', method: 'bottle', amount: 90, unit: 'ml', time: t - H, authorId: 'local' },
+        { id: 'o2', babyId: 'b1', type: 'diaper', kind: 'wet', time: t - 2 * H, authorId: 'local' },
+        { id: 'o3', babyId: 'b1', type: 'sleep', time: t - 4 * H, end: t - 3 * H, authorId: 'local' }
+      ];
+      go('home');
+      const on = todayOn(), bar = [].slice.call(document.querySelectorAll('.nav .nav-btn')).map(b => b.innerText.trim()).join(' | ');
+      const noNote = !surfaceIsUp();
+      if (!onToday) {
+        const html = document.getElementById('scroll').innerHTML;
+        const since = html.indexOf('since-row');
+        const day = html.indexOf('day-surface');
+        const quick = html.indexOf('Quick log');
+        const cards = document.querySelectorAll('#scroll .since-card').length;
+        return { on, bar, noNote, answers: cards, since, day, quick, ok: since > -1 && day > -1 && since < day && quick < day };
+      }
+      const answer = document.querySelector('#scroll section.td-answer');
+      const day = document.querySelector('#scroll .day-surface');
+      const quick = document.querySelector('#scroll .home-answer > .actions');
+      const above = (a, b) => !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
+      const out = { on, bar, noNote, answers: answer ? answer.querySelectorAll('.td-row').length : 0,
+        answer: !!answer, day: !!day, quick: !!quick, answerAboveDay: above(answer, day), quickAboveDay: above(quick, day) };
+      out.ok = out.answerAboveDay && out.quickAboveDay;
+      return out;
+    }, today);
+    check(order.on === today && order.bar === (today ? 'Today | Moments | Health' : 'Home | Log | Album | Health'),
+      '(' + home + ' is the home up)', JSON.stringify({ on: order.on, bar: order.bar }));
+    check(order.noNote, home + ': no unread note is waiting, so the day surface belongs at the bottom');
+    check(order.ok && order.answers === 3, home + ': last feed / sleep / nappy render above the notes day-surface, and Quick log does too',
+      JSON.stringify(order));
+  }
+  await page.evaluate(() => { cubbyApplyConfig(null, true); state.events = []; go('home'); });
   // deliberately left open: section 17 reads this page's collected errors, then closes it
 
   // ---- 17. WAKE WINDOWS, AND THE RULE THAT PERMITS THEM ----------------------------------------

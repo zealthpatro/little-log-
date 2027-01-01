@@ -35,6 +35,8 @@
  *   node tools/poster_second_beat_check.js http://localhost:9384
  */
 const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
+// Both homes carry the alert stack: this runs as the code has it (Today), and again as poster-beat-before (tools/gates.js).
+const { homeAsAsked, homeIsAsAsked, ASKED, ASKED_NAME, GREETING } = require('../test/helpers/home-before.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 /* No default port. Three agents in this repo have graded a DIFFERENT checkout's server because a
    bare run fell back to 8080/8099/8123 and something was already listening there; one of them
@@ -127,7 +129,8 @@ const SHEET = `(function(){
     window.Date = D;
   }, OFFSET);
   await page.setViewport({ width: 390, height: 844 });
-  await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
+  await homeAsAsked(page);
+  await page.goto(BASE + '/app/?e2e=1' + ASKED, { waitUntil: 'networkidle2', timeout: 40000 });
 
   /* The seen map is per signed-in person and lives in localStorage, and migrateSeenOnce only ever
      copies state.settings.seen across on the FIRST load of a device. Seeding it through the blob
@@ -247,9 +250,10 @@ const SHEET = `(function(){
     ok('no poster pill before the first log', r.poster === 0, r);
     // Proof the screen rendered at all, rather than a blank paint faking a pass.
     const home = await page.evaluate(`(function(){
-      return { greeting: !!document.querySelector('.greeting'), actions: document.querySelectorAll('.actions .action').length };
+      return { greeting: !!document.querySelector('${GREETING}'), actions: document.querySelectorAll('.actions .action').length };
     })()`);
     ok('and the home screen really did render', home.greeting === true && home.actions > 0, home);
+    ok('(it is the home this run was sent to grade: ' + ASKED_NAME + ')', await homeIsAsAsked(page));
     // The setup sheet is a menu she opened, so it keeps offering it whether or not she has logged.
     const sheet = await page.evaluate(`(function(){ openOnboardInvite(); return ${SHEET}; })()`);
     ok('the setup sheet still offers it, because that is a menu and not a nudge', sheet.posterRows === 1, sheet);
@@ -324,7 +328,7 @@ const SHEET = `(function(){
     await page.reload({ waitUntil: 'networkidle2' }); await sleep(1400);
     const back = await page.evaluate(PROBE);
     ok('and it does not come back on the next open', back.poster === 0, back);
-    const still = await page.evaluate(`(function(){ return { pills: document.querySelectorAll('.alert-pill').length, greeting: !!document.querySelector('.greeting') }; })()`);
+    const still = await page.evaluate(`(function(){ return { pills: document.querySelectorAll('.alert-pill').length, greeting: !!document.querySelector('${GREETING}') }; })()`);
     ok('the reload really did paint home', still.greeting === true, still);
   }
 

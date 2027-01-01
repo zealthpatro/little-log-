@@ -1151,6 +1151,87 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 .ho-row .ho-t{font-size:var(--fs-base);font-weight:800;line-height:1.3;}
 .ho-row .ho-s{font-size:var(--fs-body);font-weight:600;line-height:1.4;color:var(--ink-soft);margin-top:2px;}
 .ho-hint{font-size:var(--fs-body);font-weight:600;color:var(--ink-soft);margin:-4px 0 14px;}
+/* Today (app/today.js): one answer in words, the last entries under it, then the quick logs. */
+/* The painted scene stands beside the greeting, which grows to meet it; without one the greeting is the quiet line it was. */
+/* The gaps of this page are the stack contract's four (DESIGN.md A3.2, tools/stack_check.js): the greeting labels the
+   screen, so 12 to what it introduces, and with the scene the top is a block, so 16. The margin is the wrapper's and not
+   the greeting's, or the gap is inside the box and nothing outside can measure it. */
+.td-top{display:flex;align-items:center;gap:16px;margin:0 0 12px;}
+.td-top .td-greet{flex:1;min-width:0;}
+.td-top:has(.td-scene){margin:0 0 var(--stack);}
+.td-top:has(.td-scene) .td-greet{margin:0;font-family:var(--font-display);font-size:var(--fs-title);font-weight:600;line-height:1.25;color:var(--ink);overflow-wrap:break-word;}
+.td-scene{flex:none;width:42%;max-width:180px;height:auto;aspect-ratio:6/5;object-fit:cover;object-position:50% 1%;border-radius:var(--r-card);}
+[data-theme="night"] .td-scene{filter:brightness(.72) saturate(.9);}
+.td-greet{font-size:var(--fs-base);font-weight:700;color:var(--ink-soft);margin:0;}
+.td-handoff{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:none;border-radius:var(--r-card);background:var(--pump-soft);color:var(--ink);padding:12px 14px;margin:0 0 var(--stack);font-family:var(--font-body);font-size:var(--fs-base);font-weight:700;line-height:1.4;cursor:pointer;}
+.td-handoff svg{width:18px;height:18px;flex-shrink:0;color:var(--pump);}
+/* The answer is written on the page, not in a box: it is the one thing here that is read, not opened. Its sentence is
+   its heading, so 12 to the rows; and it has no room of its own above it, the greeting's 12 is that room. At 3am every
+   pixel above the tiles is one the bar takes from the last of them (tools/night_home_check.js). */
+.td-answer{padding:0;margin:0 0 var(--stack);}
+.td-answer h2{font-family:var(--font-display);font-size:var(--fs-display);font-weight:600;line-height:1.2;margin:0 0 12px;text-wrap:balance;}
+.td-answer p{font-size:var(--fs-lead);font-weight:600;color:var(--ink-soft);margin:-2px 0 10px;}
+.td-row,.td-other{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 0;border:none;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;font-family:var(--font-body);font-size:var(--fs-base);cursor:pointer;}
+.td-ico{width:34px;height:34px;border-radius:var(--r-ctl);display:grid;place-items:center;flex-shrink:0;}
+.td-ico svg{width:18px;height:18px;}
+/* What and how long ago share a line; when and who have the next one to themselves, so a long name or large text has room. */
+.td-row{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:0 12px;}
+.td-row .td-ico{grid-row:1 / span 2;}
+.td-what{min-width:0;font-weight:700;line-height:1.35;overflow-wrap:break-word;}
+.td-when{display:contents;}
+.td-when b{font-weight:800;line-height:1.35;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.td-when span{grid-column:2 / -1;min-width:0;font-size:var(--fs-small);line-height:1.35;font-weight:600;color:var(--ink-soft);overflow-wrap:break-word;}
+.td-side,.td-why{font-size:var(--fs-body);font-weight:600;color:var(--ink-soft);}
+.td-side{border-top:1px solid var(--line);padding:10px 0;}
+.td-why{margin-top:8px;}
+.td-other span:nth-child(2){flex:1;min-width:0;font-weight:600;color:var(--ink-soft);}
+.td-other .chev svg{width:18px;height:18px;color:var(--ink-faint);display:block;}
+.td-day{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 12px;margin:6px 0 12px;}
+.td-day .sec-title{margin:0;}
+.td-day .day-sum{font-size:var(--fs-small);font-weight:700;color:var(--ink-soft);}
+/* Under the day's title its rows keep the list's own rhythm, "Show more" being the last of them; whatever comes after
+   the list is the next block. A note on this page has no since-row above it to tuck under, so it starts at its own edge. */
+.td-none{font-size:var(--fs-base);font-weight:600;color:var(--ink-soft);margin:0 0 var(--stack);}
+.tl-item + .td-none{margin-top:var(--stack);}
+.td-more{margin:0 0 var(--stack);}
+.home-answer > .ww-line{margin-top:0;}
+/* The timer's banner is a block like any other here: 16 to the answer under it (it kept 18 from the Home from before). */
+.home-answer > .active-banner{margin-bottom:var(--stack);}
+/* So is the day's note card, the days an unread note raises it above the quick logs (it kept 18 as well). */
+.home-answer > .day-surface{margin-bottom:var(--stack);}
+/* Two tiles a row while their words fit; a tile whose longest word would break takes the row for itself (large text). */
+.home-answer .actions{display:flex;flex-wrap:wrap;}
+.home-answer .action{flex:1 1 calc(50% - 5px);min-width:min-content;grid-template-columns:36px minmax(min-content,1fr);}
+.home-answer .action.wide{flex-basis:100%;}
+.home-answer .action .label{overflow-wrap:break-word;}
+@media(max-width:350px){
+  .home-answer .action{column-gap:8px;grid-template-columns:32px minmax(min-content,1fr);}
+  .home-answer .action .ico{width:32px;height:32px;}
+  .home-answer .action .label{font-size:var(--fs-base);}
+}
+/* "change" wraps under the time on a small phone or with large text, and the dot between them then started a line. */
+.home-answer .active-banner .tb-when{margin-right:6px;}
+.home-answer .active-banner .tb-tap{font-size:0;}
+.home-answer .active-banner .tb-edit{font-size:var(--fs-body);}
+.td-else{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;margin:10px 0 18px;border:1px solid var(--line);border-radius:var(--r-ctl);background:none;color:var(--ink);font-family:var(--font-body);font-size:var(--fs-base);font-weight:700;cursor:pointer;}
+.td-else svg{width:16px;height:16px;color:var(--ink-soft);}
+.td-doors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:var(--stack) 0 var(--stack);}
+.td-doors button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:72px;padding:10px 4px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface);color:var(--ink);font-family:var(--font-body);font-size:var(--fs-base);font-weight:800;cursor:pointer;}
+.td-doors svg{width:20px;height:20px;color:var(--ink-soft);}
+/* A tap area of 44 with its words in the middle: the room under the words is inside it. So the page begins 2 under its
+   box, as a thing and its own link do (the pair is declared in tools/stack_contract.js), and reads as a block's gap. */
+.td-back{border:none;background:none;min-height:44px;padding:0 12px 0 0;margin:0 0 2px;font-family:var(--font-body);font-size:var(--fs-base);font-weight:800;color:var(--ink-soft);cursor:pointer;}
+.td-nap{display:flex;gap:8px;margin:-6px 0 var(--stack);}
+/* 12 under the banner on both homes: the banner names what the two correct, so it takes a heading's gap (declared in
+   tools/stack_contract.js). Today's banner ends 16 above what follows it, the one from before 18. */
+.home-answer > .td-nap{margin-top:-4px;}
+.td-nap button{flex:1;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface);color:var(--ink);font-family:var(--font-body);font-size:var(--fs-base);font-weight:700;cursor:pointer;}
+.td-kid{width:100%;border:none;text-align:left;font-family:var(--font-body);color:var(--ink);}
+.td-kt{flex:1;min-width:0;}
+.td-kt b{display:block;font-weight:800;}
+.td-kt span{font-size:var(--fs-small);font-weight:600;color:var(--ink-soft);}
+.td-on{font-size:var(--fs-small);font-weight:800;color:var(--diaper-ink);}
+.td-orb{width:38px;height:38px;display:grid;place-items:center;background:var(--preg-soft);border-radius:50%;font-size:var(--fs-title);}
 /* Today's rhythm: the one card under the three answers. Ranges from her own fortnight, the hand-over button, and
    (web and Android, while Pro is a waitlist) one quiet line saying it will be part of Pro. */
 .rh-card{position:relative;background:var(--surface);border:1.5px solid var(--line);border-radius:var(--r-card);padding:18px 16px 16px;margin:0 0 16px;}
@@ -2600,6 +2681,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
 <script src="since-rules.js"></script>
 <!-- Today's rhythm: pure maths and the hand-over note (logs in, words out). The first render reads it. -->
 <script src="rhythm.js"></script>
+<script src="today.js"></script>
 <script src="changed.js"></script>
 <script defer src="journey-catalogue.js"></script>
 <script>
@@ -2667,6 +2749,10 @@ const FEATURES = { den: false };
    listed here. This is for NEW experiences you want app users to meet first. */
 const ROLLOUT = {
   // 'journeyBook': 'native',   ← example: app-only until you're happy, then flip to 'all'
+  /* Today and the bar (Today, Moments, Health), together: app/today.js. On for everyone; config/app
+     rollout.homeAnswer = 'off' draws the Home and the bar from before on every signed-in phone, without a deploy. */
+  'homeAnswer': 'all',
+  'logRemembers': 'off',  // the other side, the shorter feed choice, the one-tap nap: app/today.js
   /* The first open as full-screen story steps (app/onboard-story.js, founder 6 and 24 Dec 2026). On for
      everyone; config/app rollout.onboardingStory = 'off' hands the first open back to the sheets without
      a deploy, the safety valve on the app's most exposed screen. */
@@ -3514,6 +3600,7 @@ window.cubbyEmptyPage=function(){
   try{ window.CubbyTeachUI.forget(); }catch(e){}
   try{ window.CubbyTeach.forget(); }catch(e){}
   try{ window.CubbyExtras.forget(); }catch(e){}
+  try{ window.CubbyToday.forget(); }catch(e){}
   try{ hideToast(); }catch(e){}
   try{ hideLoader(); }catch(e){}
   sweepPage(false);
@@ -4042,7 +4129,7 @@ function _renderView(){
   const b = activeBaby();
   let main = '';
   if(view==='album'&&photoEditor){ paintStudio(b); startTick(); if(heroTimer){ clearInterval(heroTimer); heroTimer=null; } return; }
-  if(view==='home') main = renderHome();
+  if(view==='home') main = renderHome() + (todayOn()&&myLossHolding()?todayDoors():'');   // no Log on the new bar: her quiet home keeps the way there
   else if(view==='log') main = renderLogTab();
   else if(view==='album') main = renderAlbum();
   else if(view==='health') main = renderHealth();
@@ -4053,12 +4140,13 @@ function _renderView(){
      at the top of the other tabs. Home renders its own copy in place, above the since cards, because
      there it is part of the layout rather than something sitting on top of it. */
   if(view!=='home') main = timerBanners() + main;
+  const td=todayOn();   // the new Today and its bar come together (app/today.js)
 
   const fab = quickFab(); // computed once: the scroll area pads for the button only when it shows
   const albumAdd = view==='album'?`<button class="icon-btn" onclick="openAlbumAdd()" aria-label="Add a photo or moment">${I.camera}</button>`:'';
   paintShell('baby:'+view+':'+b.id, `
     <div class="topbar">
-      <div class="baby-pill" onclick="openBabySheet()">
+      <div class="baby-pill" onclick="tapPicture()">
         ${babyAvatarBox(b,'avatar')}
         <div class="baby-meta">
           <h1>${escapeHtml(b.name)}</h1>
@@ -4068,14 +4156,14 @@ function _renderView(){
       ${FEATURES.den?`<button class="icon-btn ${view==='den'?'icon-on':''}" onclick="goDen()" aria-label="our den" style="font-size:17px">🧺</button>`:''}
       ${albumAdd}
       <button class="icon-btn" data-themebtn onclick="toggleTheme()" aria-label="${themeResolved()==='night'?'switch to light':'switch to night'}" title="Appearance: ${themeModeLabel()}">${themeResolved()==='night'?I.sun:I.moon}</button>
-      <button class="icon-btn" onclick="openSettings()" aria-label="settings">${I.settings}</button>
+      ${td&&!myLossHolding()?'':`<button class="icon-btn" onclick="openSettings()" aria-label="settings">${I.settings}</button>`}
     </div>
     <div class="scroll${fab?' has-fab':''}" id="scroll">${main}</div>
     ${fab}
     <div class="nav"><div class="nav-inner">
-      <button class="nav-btn ${view==='home'?'active':''}" onclick="go('home')">${I.home}Home</button>
-      <button class="nav-btn ${view==='log'?'active':''}" onclick="go('log')">${I.list}Log</button>
-      <button class="nav-btn ${view==='album'?'active':''}" onclick="go('album')">${I.camera}Album</button>
+      <button class="nav-btn ${view==='home'||(td&&view==='log')?'active':''}" onclick="go('home')">${I.home}${td?'Today':'Home'}</button>
+      ${td?'':`<button class="nav-btn ${view==='log'?'active':''}" onclick="go('log')">${I.list}Log</button>`}
+      <button class="nav-btn ${view==='album'?'active':''}" onclick="go('album')">${I.camera}${td?'Moments':'Album'}</button>
       <button class="nav-btn ${view==='health'?'active':''}" onclick="healthTab=null;go('health')">${I.cross}Health</button>
     </div></div>`);
   startTick();
@@ -4330,6 +4418,9 @@ const UI_ACTIONS={
   openTrash:()=>openTrash(),
   openDataSheet:()=>openDataSheet(),
   confirmLogout:()=>confirmLogout(),
+  // The menu behind the baby's picture (openPictureDoor, app/today.js).
+  openSettings:()=>openSettings(),
+  openAddEntry:()=>openAddEntry(),
   requestExport:()=>requestExport(),
   openImport:()=>openImport(),
   openDeleteRequest:()=>openDeleteRequest(),
@@ -4676,9 +4767,9 @@ function openHouseholdName(back){
     <button class="btn-primary" style="background:var(--diaper)" onclick="setHouseholdName(document.getElementById('hhName').value);closeSheet()${ret}">Save</button>
     <button class="btn-ghost" onclick="closeSheet()${ret}">Cancel</button>`,'diaper');
 }
-function meGreeting(){
+function meGreeting(at){   // at: Today reads the hour she arrived at (todayAt), so the words do not change under her
   const name=myFirstName();
-  const h=new Date().getHours();
+  const h=(at?new Date(at):new Date()).getHours();
   const part = (h<5||h>=23)?'Still up':(h<12?'Good morning':(h<17?'Good afternoon':'Good evening'));
   return name ? `${part}, ${escapeHtml(name)}` : `${part}`;
 }
@@ -4707,7 +4798,7 @@ function tipsTicker(){
   // Only nudge about country when this baby has none set (otherwise the schedule is already right).
   if(!b || !b.country){ tips.push(['💉','Set the country in <b>Health</b> so vaccine dates are spot on.']); }
   tips.push(['🌞','Log the little things, sun time, tummy time, a walk, in <b>Activity</b>.']);
-  tips.push(['📸','Turn any photo into a shareable keepsake from the <b>Album</b>.']);
+  tips.push(['📸',`Turn any photo into a shareable keepsake from ${todayOn()?'<b>Moments</b>':'the <b>Album</b>'}.`]);
   // Gentle cross-fade through the tips (JS-driven, not a fixed-step CSS scroll) so it stays lively
   // but never clips a long tip or falls out of step with a changing tip count. The card auto-sizes.
   _tipList=tips;
@@ -4890,15 +4981,23 @@ function lastOpenKey(){ return 'cubby-last-open:'+quickUid(); }
    and coming back is not being away, and a night feed is. */
 var _awaySince = 0, _hiddenAt = 0;
 const AWAY_MIN_GAP = 20*60000;
+/* A page drawn while nobody was looking (a tab opened behind another, the app brought back in the background) has
+   waited since then. For Today that is being away: twenty minutes on, her first look at it is arriving. It was no
+   visit of hers, so the away line does not count from it: _awaySince stays as boot read it. */
+var _unseenSince = document.hidden ? now() : 0;
 function lastOpenAt(){
   try{ const v=+localStorage.getItem(lastOpenKey()); return v>0?v:0; }catch(e){ return 0; }
 }
 function stampLastOpen(){ try{ localStorage.setItem(lastOpenKey(), String(now())); }catch(e){} }
 function initAwayAnchor(){ _awaySince = lastOpenAt(); }
 function noteHidden(){ _hiddenAt = now(); stampLastOpen(); }
-function noteVisible(){
-  if(_hiddenAt && (now()-_hiddenAt) >= AWAY_MIN_GAP) _awaySince = _hiddenAt;
+function noteVisible(){   // true when she has really been away, which is arriving again
+  const back = !!_hiddenAt && (now()-_hiddenAt) >= AWAY_MIN_GAP;
+  if(back) _awaySince = _hiddenAt;
   _hiddenAt = 0;
+  const late = !!_unseenSince && (now()-_unseenSince) >= AWAY_MIN_GAP;
+  _unseenSince = 0;
+  return back || late;
 }
 function awaySince(){ return _awaySince; }
 function awayRecap(){
@@ -5052,10 +5151,13 @@ function surfaceIsToday(){ return dayKey(surfaceDay())===dayKey(now()); }
 try{ initAwayAnchor(); }catch(e){}
 document.addEventListener('visibilitychange', function(){
   if(document.hidden){ noteHidden(); return; }
-  noteVisible();
-  if(dayKey(surfaceDayTs)===dayKey(now())) return;
-  surfaceReset();
-  if(typeof renderSoon==='function') renderSoon();
+  /* Back after twenty minutes is arriving on Today again: its top is chosen afresh, now, while she is only just looking.
+     A glance at a message is not, and neither is any repaint after this one. */
+  const landed = noteVisible() && todayOn();
+  if(landed){ try{ window.CubbyToday.land(); }catch(e){} }
+  const newDay = dayKey(surfaceDayTs)!==dayKey(now());
+  if(newDay) surfaceReset();
+  if((newDay || (landed && view==='home')) && typeof renderSoon==='function') renderSoon();
 });
 
 /* ---- deterministic quote-of-the-day (same line for the whole circle that day) ----
@@ -5515,7 +5617,8 @@ function renderHome(){
      a specific tip: somebody who has never been told what any of the logs are for should get that
      before they get "your doses could go in your calendar". They never stack. */
   const guideCard = (!homeHidden('guide')&&window.CubbyGuide&&CubbyGuide.homeCard)?CubbyGuide.homeCard(!!gsCard):'';
-  const away = homeHidden('away') ? '' : awayRecap();
+  const td = todayOn() && !myLossHolding();   // a loss is asked first: then this stays exactly today's quiet home
+  const away = homeHidden('away') ? '' : (td ? handoffLine() : awayRecap());
   const lastFeed = evs.find(e=>e.type==='feed');
   const lastSleep = evs.find(e=>e.type==='sleep' && e.end);
   const lastDiaper = evs.find(e=>e.type==='diaper');
@@ -5667,7 +5770,7 @@ function renderHome(){
     <div class="actions stagger">${quickLogActions(ts)}</div>`;
 
   /* Everything the old template called inline, called here in the same order (rule 2 above). */
-  const greet = meGreeting();
+  const greet = meGreeting(td ? todayAt() : 0);
   const subLine = myLossHolding() ? quietLossLine() : (away ? '' : `<div class="greeting-sub">${homeNudgeLine()}</div>`);
   const sinceFeed = sinceCard('feed','Last feed', lastFeed);
   const sinceSleep = sinceCard('sleep','Last sleep', lastSleep, ts?'Asleep now':'');
@@ -5680,7 +5783,8 @@ function renderHome(){
   const wwLine = rhCard ? '' : wakeWindowLine();   // a free line stays where it is on the days How Bo has changed is up
   const hoRow = rhCard ? '' : handoverRow();
   const w = {};
-  w.coach = (gsCard || homeHidden('coach')) ? '' : coachMark('home','Last feed, last sleep, last nappy, right where you look first 👋','Log below, and the tabs hold your Log, Album and Health.');
+  w.coach = (gsCard || homeHidden('coach')) ? '' : td ? coachMark('home','How your baby is, right where you look first 👋','Log right below. Earlier days, rituals and stats open from the end of the day.')
+    : coachMark('home','Last feed, last sleep, last nappy, right where you look first 👋','Log below, and the tabs hold your Log, Album and Health.');
   w.consent = consentBanners();
   w.away = away;
   w.hero = homeHidden('hero') ? '' : renderHero();
@@ -5735,6 +5839,11 @@ function renderHome(){
   w.ask = homeHidden('ask') ? '' : askBoxRow();
   const slot = a => '<!--a:'+a+'-->'+homeOrder(a).filter(id=>!homeHidden(id) && !homeWait[id]).map(id=>mark(id,w[id])).join('\n    ')+'<!--/a:'+a+'-->';
 
+  if(td){   // Today: the same pieces in a new order (app/today.js). The pills stand directly under the quick logs, above the day.
+    const pills=w.alerts; w.alerts=''; w.away='';
+    return todayHome({greet:greet, timers:timers, handoff:away, firstLine:firstLine, surfaceUp:surfaceUp, surfaceCard:surfaceCard, top:slot('top'), quick:quickBlock,
+      alerts:pills, changed:chCard, rhythm:rhCard, wake:wwLine, handover:hoRow, feed:slot('feed'), feeds:feedCount, sleepMs:sleepMs, napNow:napNow, napStart:napNow?ts.start:0, nappies:diaperCount});
+  }
   return `<div class="fade-in home-today">
     <div class="greeting">${greet}</div>
     ${subLine}
@@ -5920,7 +6029,7 @@ function wakeWindowLine(){
   const w=wakeWindow(); if(!w||!w.enough) return '';
   if(w.hi-w.lo>2*3600000) return '';
   return `<div class="ww-line">
-    <div class="ww-t">Awake ${fmtDur(awake)}. During the day, ${escapeHtml(b.name)} has usually slept again between ${fmtDur(w.lo)} and ${fmtDur(w.hi)} after waking.</div>
+    <div class="ww-t">${todayOn()?'':`Awake ${fmtDur(awake)}. `}During the day, ${escapeHtml(b.name)} has usually slept again between ${fmtDur(w.lo)} and ${fmtDur(w.hi)} after waking.</div>
     <div class="ww-s">${wwSource(w)}</div>
     <button class="ww-x" onclick="hideWakeWindow()" aria-label="Hide this note from home">×</button>
   </div>`;
@@ -6091,8 +6200,10 @@ function rhythmFreeLine(b){
 }
 function proWaitlistJoined(){ try{ return localStorage.getItem('cubby-pro-waitlist')==='1'; }catch(e){ return false; } }
 function rhythmPro(){ rhythmCount('pro_tapped'); openPro(null,false,'rhythm'); }
-// One baby's headline: what is true right now, never what comes next.
+// One baby's headline: what is true right now, never what comes next. On the new Today
+// the answer is the one place that says how each child is now, so there the card keeps to what usually happens.
 function rhythmNow(b, evs){
+  if(todayOn()) return '';
   const t=timersFor(b.id).sleep; if(t&&t.start) return 'asleep since '+fmtClock(t.start);
   const last=evs.filter(e=>e.babyId===b.id&&e.type==='sleep'&&e.end&&!e.deleted).sort((a,c)=>c.end-a.end)[0];
   if(!last) return '';
@@ -6767,7 +6878,8 @@ function quickBtn(a,ts){
      with no visible path to log it, which is the pressure toward a false nursing row this whole
      change exists to remove. Two lines at 320px, the same as the hint it replaces. */
   if(a.k==='feed' && runningFeed()) return actBtn('openFeedRunning()','var('+a.soft+')','var('+a.tone+')',a.ico(),'Nursing','Stop it, or log something else');
-  return actBtn(a.fn,'var('+a.soft+')','var('+a.tone+')',a.ico(),a.label,quickHint(a));
+  const fn=(a.k==='sleep'&&logRemembersOn())?'tapSleep()':a.fn;   // one tap, this tile only (app/today.js)
+  return actBtn(fn,'var('+a.soft+')','var('+a.tone+')',a.ico(),a.label,quickHint(a));
 }
 /* Voice is never a home tile, chosen or not: it is a permission-gated microphone with its own door,
    and it belongs in the round button. This is the ONE asymmetry between the two surfaces, and it has
@@ -6847,7 +6959,7 @@ function renderNudge(){
   const b=activeBaby(); if(!b)return '';
   const recent=babyMilestones().filter(m=>now()-m.achievedAt<3*86400000).sort((a,b)=>b.achievedAt-a.achievedAt)[0];
   if(recent) return `<div class="nudge" style="cursor:pointer" onclick="openMemoryCard()"><div class="nu-ico">🎉</div><div class="nu-t">${escapeHtml(b.name)} just reached &ldquo;${escapeHtml(recent.title)}&rdquo;. Tap to make a keepsake.</div></div>`;
-  if(!heroPhotos().length) return nudge('📸', 'Add a photo in Album and it becomes your home slideshow.');
+  if(!heroPhotos().length) return nudge('📸', `Add a photo in ${todayOn()?'Moments':'Album'} and it becomes your home slideshow.`);
   /* Corrected age, and said out loud when it is doing anything. A baby born eight weeks early is
      eight weeks behind this list and always will be, so measuring from the birthday hands a mother
      of a preterm baby a rolling list of things her child "should" be doing, which is the precise
@@ -6873,7 +6985,7 @@ function timerBanners(withOverrun){
   state.babies.forEach(bb=>{
     const t=state.timers[bb.id]||{};
     const pre = multi ? escapeHtml(bb.name)+' · ' : '';
-    if(t.sleep) out += timerBanner('sleep', pre+'Sleeping', t.sleep.start, 'started '+fmtClock(t.sleep.start), `stopSleep('${hArg(bb.id)}')`, bb.id);
+    if(t.sleep) out += timerBanner('sleep', pre+'Sleeping', t.sleep.start, 'started '+fmtClock(t.sleep.start), `stopSleep('${hArg(bb.id)}')`, bb.id) + (logRemembersOn()?napCorrections(bb.id, t.sleep):'');
     /* Over twelve hours, ask. A forgotten Stop is the commonest way this log goes wrong, and the
        parent it happens to is the one who was too tired to tap. Asked once and then quiet for six
        hours if she says they are still asleep, because a night feed is a real answer. */
@@ -7339,7 +7451,7 @@ function startTick(){
 /* ============================================================
    NAV / THEME
    ============================================================ */
-function go(v){ clearUndo(); /* she moved on; undo must not reach back past a tab change */ retireFirstEntryLine(); if(typeof closeSheet==='function') closeSheet(); if(v==='home'){ surfaceReset(); } if(v!==view) tlResetReveal(); view=v; render(); $('#scroll')&&$('#scroll').scrollTo(0,0); }
+function go(v){ clearUndo(); /* she moved on; undo must not reach back past a tab change */ retireFirstEntryLine(); if(typeof closeSheet==='function') closeSheet(); if(v==='home'){ surfaceReset(); if(view!=='home' && todayOn()){ try{ window.CubbyToday.land(); }catch(e){} } } if(v!==view) tlResetReveal(); view=v; render(); $('#scroll')&&$('#scroll').scrollTo(0,0); }
 /* ---------------- APPEARANCE -------------------------------------------------
    Three modes, System by default, and stored PER PERSON.
 
@@ -7705,20 +7817,22 @@ function renderFeedSheet(){
   const milk = ft==='formula' ? ['bottle'] : ['breast','bottle'];
   // Solids leads once weaning starts, but milk stays right behind it: most 6-12mo babies
   // still take several milk feeds a day, so milk never drops below Water.
-  const order = solidsStage ? ['solids',...milk,'water'] : [...milk,'water','solids'];
+  const pick = logRemembersOn() ? feedChoices(solidsStage ? ['solids',...milk,'water'] : [...milk,'water','solids'], solidsStage, d) : {order:solidsStage ? ['solids',...milk,'water'] : [...milk,'water','solids'], more:''};
+  const order = pick.order;
+  const why = logRemembersOn() ? rememberSide(d) : '';
   const grid = `<div class="opt-grid">${order.map((m,i)=>{
     const wide = (order.length%2===1 && i===order.length-1);
     const [icon,label,sub]=meta[m];
     return `<div class="opt ${d.method===m?'sel':''} ${wide?'wide':''}" onclick="setFeedMethod('${hArg(m)}')">${icon}<span>${label}</span><span class="osub">${sub}</span></div>`;
   }).join('')}</div>`;
 
-  let body=grid+targetChips('renderFeedSheet');
+  let body=grid+pick.more+targetChips('renderFeedSheet');
   if(d.method==='breast'){
     body+=`<div class="field"><label>Side</label><div class="unit-toggle">
       <button class="${d.side==='left'?'on':''}" onclick="feedDraft.side='left';renderFeedSheet()">Left</button>
       <button class="${d.side==='right'?'on':''}" onclick="feedDraft.side='right';renderFeedSheet()">Right</button>
       <button class="${d.side==='both'?'on':''}" onclick="feedDraft.side='both';renderFeedSheet()">Both</button>
-    </div></div>
+    </div>${why?`<div class="td-why">${why}</div>`:''}</div>
     <button class="btn-primary" onclick="startFeedTimer()">Start nursing timer</button>
     <button class="btn-ghost" onclick="openPastFeed()">Or log a past feed</button>`;
   } else if(d.method==='bottle'){
@@ -8262,6 +8376,7 @@ function savePastSleep(){
   // Both strips are one tap from any time now, so "woke up" landing before "fell asleep" is an
   // ordinary slip; rolling it forward regardless booked a silent 23 hour nap and said well done.
   if(e<=s){ const roll=e+86400000; if(roll-s<=12*3600000){ e=roll; } else { toast('Woke up is before fell asleep. Have another look at the times?'); return; } }
+  if(logTimes.over){ endNapSaid(logTimes.over); logTimes.over=null; }   // the nap she started by one tap was this one (app/today.js)
   commitEvent({type:'sleep',time:s,end:e});
   closeSheet(); render(); toast('Nap logged · '+fmtDur(e-s));
 }
@@ -8541,7 +8656,7 @@ function renderActivitySheet(){
     <div class="field"><label>Photo (optional)</label>
       ${d.photoData?`<div class="food-preview"><img src="${escapeHtml(d.photoData)}"><button class="rm" onclick="clearActivityPhoto()">×</button></div>`:`<button class="btn-ghost" style="margin:0" onclick="document.getElementById('actPhoto').click()">${I.camera} Add a photo</button>`}
       <input type="file" id="actPhoto" accept="image/*" style="display:none" onchange="loadActivityPhoto(this)">
-      <div class="csub" style="margin-top:6px">Snap the play, the sun time, the cuddle. It lands in the Album, ready to turn into a shareable card.</div>
+      <div class="csub" style="margin-top:6px">Snap the play, the sun time, the cuddle. It lands in ${albumPlace()}, ready to turn into a shareable card.</div>
     </div>
     ${targetChips('renderActivitySheet')}
     ${timeStrip('when','Time')}
@@ -9507,7 +9622,7 @@ function openAvatarPicker(){
   const photos=(state.photos||[]).filter(p=>p.babyId===b.id && !p.deleted).slice().reverse();
   const grid = photos.length
     ? `<div class="av-grid">${photos.map(p=>{const sel=(b.avatarPhotoId?b.avatarPhotoId===p.photoId:false);return `<div class="av-opt ${sel?'sel':''}" onclick="setAvatar('${hArg(p.photoId)}')"><img src="${photoSrc(p.photoId)}"></div>`;}).join('')}</div>`
-    : `<div class="csub" style="margin:4px 0 14px">No photos yet. Add some in the Album, then come back to pick a profile photo.</div>`;
+    : `<div class="csub" style="margin:4px 0 14px">No photos yet. Add some in ${albumPlace()}, then come back to pick a profile photo.</div>`;
   openSheet(`<h2>Profile picture</h2><div class="sub">Use a photo, or customise ${escapeHtml(b.name)}'s bear avatar.</div>
     ${grid}
     <button class="btn-ghost" onclick="window.openBearPicker&&window.openBearPicker('baby','${hArg(b.id)}')">${I.star} Customise bear avatar</button>
@@ -10732,6 +10847,15 @@ async function syncReminderIndex(){
     await LL.db.collection('users').doc(myUid()).set({push:{due:slice,
       nextAt: slice.length ? slice[0].at : firebase.firestore.FieldValue.delete()}},{merge:true});
   }catch(e){}
+}
+/* The photos' place by the name the bar gives it (app/today.js): Moments on Today's bar, the Album on the bar from before.
+   Every sentence that sends her there asks this, so no page names a tab the bar does not show. */
+function albumPlace(){ return todayOn() ? 'Moments' : 'the Album'; }
+/* The picture at the top left. On the new Today it opens the family and what the gear held (app/today.js); without it,
+   what it always opened: the babies, or Care while expecting. */
+function tapPicture(){
+  if(todayOn()) return openPictureDoor();
+  return document.querySelector('.topbar .preg-pill') ? pregGo('care') : openBabySheet();
 }
 function openSettings(){
   const s=state.settings;
@@ -14201,9 +14325,10 @@ function renderPregShell(){
   else if(pregView==='den') main=renderDenHub();
   else main=renderPregHome();
   const fab=quickFab(); // computed once: the scroll area pads for the button only when it shows
+  const td=todayOn();
   paintShell('preg:'+pregView, `
     <div class="topbar">
-      <div class="preg-pill" onclick="pregGo('care')">
+      <div class="preg-pill" onclick="tapPicture()">
         <div class="pp-orb">🤰</div>
         <div><h1>Cubby</h1><span>${pregNoNumbers()?triName(tri):('Week '+wk+' · '+triName(tri))}</span></div>
       </div>
@@ -14215,7 +14340,7 @@ function renderPregShell(){
     <div class="scroll${fab?' has-fab':''}" id="scroll">${main}</div>
     ${fab}
     <div class="nav"><div class="nav-inner">
-      <button class="nav-btn ${pregView==='week'?'active':''}" onclick="pregGo('week')">${I.home}Home</button>
+      <button class="nav-btn ${pregView==='week'?'active':''}" onclick="pregGo('week')">${I.home}${td?'Today':'Home'}</button>
       <button class="nav-btn ${pregView==='moments'?'active':''}" onclick="pregGo('moments')">${I.camera}Moments</button>
       <button class="nav-btn ${pregView==='care'?'active':''}" onclick="pregGo('care')">${I.cross}Care</button>
     </div></div>`);
@@ -20836,7 +20961,7 @@ function renderAlbum(){
   const seg=segRow([['photos','Photos'],['milestones','Moments'],['memories','Keepsakes']].map(([t,l])=>({label:l, on:albumTab===t, act:'setAlbumTab', args:[t]})),{full:true});
   const body = albumTab==='memories'?renderMemories() : albumTab==='milestones'?renderJourneyLibrary() : renderPhotos();
   const info=(window.CubbyGuide&&CubbyGuide.info)?`<div style="text-align:right;margin-bottom:var(--stack)">${(window.CubbyTeachUI)?CubbyTeachUI.dot('openMemoryCard','keepsakes'):CubbyGuide.info('album')}</div>`:'';
-  return `<div class="fade-in">${coachMark('album','This is your Album','Photos by age, moments and keepsakes. Tap the camera at the top to add one.')}${seg}${info}${body}
+  return `<div class="fade-in">${todayOn()?coachMark('album','This is Moments','Photos by age, moments and keepsakes. Tap the camera at the top to add one.'):coachMark('album','This is your Album','Photos by age, moments and keepsakes. Tap the camera at the top to add one.')}${seg}${info}${body}
     <input type="file" id="phInput" accept="image/*" style="display:none" onchange="loadPhoto(this)">
     <input type="file" id="monthInput" accept="image/*" style="display:none" onchange="handleMonthly(this)"></div>`;
 }
@@ -21534,11 +21659,12 @@ function yesterdayCard(){
 }
 function renderLogTab(){
   const seg=segRow([['log','Log'],['rituals','Rituals'],['stats','Stats']].map(([t,l])=>({label:l, on:logTab===t, act:'setLogTab', args:[t]})),{full:true});
+  const allDays=segRow([['log','All days'],['rituals','Rituals'],['stats','Stats']].map(([t,name])=>({label:name, on:t===logTab, act:'setLogTab', args:[t]})),{full:true});   // the new Today opens this page as All days
   let body;
   if(logTab==='stats') body=renderStats();
   else if(logTab==='rituals') body=renderRitualsView();
   else body=yesterdayCard()+`<button class="btn-ghost" style="margin-bottom:var(--stack)" onclick="openDayRecap()">Today's recap</button>`+wakeWindowRecap()+tipLine('heat','These strips show your week at a glance, tap Week or Month to switch.')+renderHeatmap()+renderTimeline();
-  return `<div class="fade-in">${coachMark('log','Log, Rituals & Stats','Everything you log lands in this timeline. Flip to Rituals for your gentle daily rhythm, or Stats for charts and growth curves.')}${seg}${body}</div>`;
+  return `<div class="fade-in">${todayOn()?allDaysBack():''}${todayOn()?coachMark('log','All days, Rituals & Stats','Everything you log lands in this timeline. Flip to Rituals for your gentle daily rhythm, or Stats for charts and growth curves.'):coachMark('log','Log, Rituals & Stats','Everything you log lands in this timeline. Flip to Rituals for your gentle daily rhythm, or Stats for charts and growth curves.')}${todayOn()?allDays:seg}${body}</div>`;
 }
 
 function slider(label,key,min,max,val){
@@ -22566,7 +22692,7 @@ function albumStrip(selId,pickFn,uploadOnclick){
   gal=gal.slice(0,16);
   const up=`<div class="ps-up" onclick="${uploadOnclick}">${I.camera}<span>Upload</span></div>`;
   const thumbs=gal.map(p=>`<div class="ps-opt ${selId&&selId===p.photoId?'sel':''}" onclick="${pickFn}('${hArg(p.photoId)}')"><img src="${photoSrc(p.photoId)}"></div>`).join('');
-  return `<div class="ps-strip">${up}${thumbs}</div>${gal.length?'':'<div class="csub" style="margin-top:2px">No saved photos yet. Upload one, or add photos in the Album.</div>'}`;
+  return `<div class="ps-strip">${up}${thumbs}</div>${gal.length?'':'<div class="csub" style="margin-top:2px">No saved photos yet. Upload one, or add photos in '+albumPlace()+'.</div>'}`;
 }
 function cardPhotoFromId(pid){ const src=photoSrc(pid); if(!src)return; const img=new Image(); img.onload=ifStillHere(()=>{ cardDraft.photoData=img; cardDraft.photoId=pid; renderMemoryCardSheet(); }); img.src=src; }
 function cardPhoto(input){

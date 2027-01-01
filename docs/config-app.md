@@ -53,6 +53,7 @@ Layer 1 (live since 13 October 2026):
 | `pro.taste.<treat>` | free tastes for styles, enhance, cutout, thennow, pdf, voice | whole number 0 to 20 |
 | `rollout.<key>` | `native`, `all` or `off` for a feature gated in ROLLOUT | |
 | `rollout.onboardingStory` | the full-screen first open | `off` hands a new parent's first open back to the sheets, the safety valve if a step misbehaves. Settings > See the welcome again goes with it |
+| `rollout.homeAnswer` | Today and its bar (Today, Moments, Health), on in the code | `off` draws the Home and the bar from before (Home, Log, Album, Health, the gear), the way back if the new one is worse. A phone that is open changes at once; one that is offline or signed out keeps what it last read |
 | `home.hide` | home widgets to leave out | a locked widget (doses, fever, illness, vaccines, visits, pregnancy dates, consent) cannot be hidden |
 | `home.order.<anchor>` | the order inside `top`, `feed` or `alerts` | ids from HOME_WIDGETS; anything left out keeps its place after. The card always stays after the alerts |
 

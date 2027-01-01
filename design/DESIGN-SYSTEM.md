@@ -76,7 +76,7 @@ Measured live: the note field in the symptom sheet computes to **16px** and stan
 
 **Where the scale actually reaches.** The app has **12** stylesheets: 4 `<style>` blocks in
 `app/index.html` and 8 injected at runtime from `app/*.js`. The scale governs one of them. In that
-one, `font-size` is written as a token **329** times and as a literal **0** times. Across the other
+one, `font-size` is written as a token **348** times and as a literal **0** times. Across the other
 eleven, **338** literals survive at **32** distinct values.
 
 | Ratchet | Today | Held by |
@@ -85,7 +85,11 @@ eleven, **338** literals survive at **32** distinct values.
 | half-pixel literals anywhere | 29 | `tools/type_scale_check.js` |
 | off-scale sizes reachable on the Home screen at rest | 0 | this gate |
 
-The home `.greeting` now renders at **24px** through `--fs-stat`, scoped to `.home-today`.
+The `.greeting` of the Home from before renders at **24px** through `--fs-stat`, scoped to `.home-today`.
+On Today the greeting is `.td-greet`: **14px** through `--fs-base` in soft ink. On the mornings and
+evenings when the painted scene stands beside it, `.td-top:has(.td-scene) .td-greet` **18px** through
+`--fs-title`, in the display face. A page under 720 high has no scene (`SCENE_MIN_HIGH`, app/today.js), so its
+greeting is the 14px line at every hour.
 The injected 19px base rule still exists for other views; Home overrides it using the scale.
 The home summary uses 14px bold values and 12px labels. Quick-log action labels use the 16px
 input role, and the quick-log sheet uses a 24px title with a 15px subtitle.
@@ -214,14 +218,14 @@ Measured live at 390px, in both themes:
 |---|---|---|
 | `.icon-btn` | 44 x 44 | at the floor by design |
 | `.qadd` | 56 x 56 | |
-| `.nav-btn` | 85.5 x 58 | |
+| `.nav-btn` | 114 x 58 | Today's three tabs. The four of the Home from before are **85.5** wide each |
 | `.action` | 170 x 100 | the home quick-log tile at 390px |
 | `.btn-primary` | 346 x 56 | |
 | `.field input` | 346 x 52 | |
 | `.chip` | 67.5 x 44 | was 40, and it is the picker a worried parent taps at 3am |
 | `.lg-i` | 20 x 20 | **drawn** at 20 and **hit** at 44. See below |
 
-The main stylesheet carries **15** `min-height:44px` rules. Count of `.chip` buttons in the symptom
+The main stylesheet carries **18** `min-height:44px` rules. Count of `.chip` buttons in the symptom
 sheet: **15**, and every one of them now clears the floor.
 
 **The floor is a hit area, not a box.** `tools/touch_target_check.js` walks outward from each
@@ -362,7 +366,7 @@ feed.
 
 ## 4. Component vocabulary: one canonical name per job
 
-**730** distinct class names carry a rule across the twelve stylesheets, **451** of them in the main
+**757** distinct class names carry a rule across the twelve stylesheets, **478** of them in the main
 one. A name that appears only inside a CSS comment is not counted, because it does not carry a rule, and
 a script that injects a stylesheet counts only the CSS in its strings (until 17 Nov 2026 its code was
 read too, and 157 JavaScript words were counted as classes).
@@ -616,3 +620,4 @@ Then look at the rendered app at **390px in both themes**, not at the file.
 | 2026-12-25 | The first open, after review (claude/onboarding-fullscreen-build): the invite step's vaccine plan is said, not a button (`.obs-info`), and Night fades the lower scene into `--bg` (`.obs-veil`), so class names rose 674 to 676; `--obs-up`, how far the scene rises on a short screen, takes `var()` properties 123 to 124. |
 | 2026-12-25 | The Album build (claude/album-s2-top5): Photos by age, the one-tool-at-a-time studio and Keepsakes add their own components, so class names rose 622 to 651 (397 to 426 in the main sheet) and font-size token uses 295 to 314. The old editor's markup left with two literal transitions (58 to 56 declarations, 37 to 35 literal durations). The new controls set the 44px floor themselves, so `min-height:44px` rules rose 7 to 14. |
 | 2026-12-26 | The welcome on phones with a home bar (claude/welcome-last-choice): the scene now gives way to the status bar and the home bar (`--obs-it`, `--obs-ib`, both set in `app/onboard-story.js`), so "Something else" on the first step is on screen without a scroll. Distinct properties read with `var()` rose 124 to 126. |
+| 2026-12-29 | The new Today and its bar (claude/new-home-live), merged on top of v557: the answer, a small painting beside the greeting mornings and evenings, Bo's day and the doors behind the picture add their own components, so class names rose 730 to 757 (451 to 478 in the main sheet), font-size token uses 329 to 348 with no new literal, and `min-height:44px` rules 15 to 18. |

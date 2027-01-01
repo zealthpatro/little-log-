@@ -54,7 +54,7 @@ reason('how the screen is drawn: made again from what is in memory at the next p
   _medShown window.__homeOneCard window.__cubbySplash window.__cubbyScreen`);
 reason('the app\'s own art, words and lists, the same for everyone', `CFG REGION_FOODS _foodIx _pregDN ASK_LOAD ASK_INDEX ASK_FLAG_BABY_BOTH ASK_PAIR_CACHE ASK_FLAG_CACHE noiseTile
   _segmenter _ksArtImg _posterArtP _posterArt _tintCache _fSrcCache`);
-reason('about the phone or this visit to the page, not about a person', `_gestureAt dlOneShot _dlRan _visit SERVER_CARD_SHOWN _awaySince _hiddenAt obFunnel _bhNoteT _pendingPushTok
+reason('about the phone or this visit to the page, not about a person', `_gestureAt dlOneShot _dlRan _visit SERVER_CARD_SHOWN _awaySince _hiddenAt _unseenSince obFunnel _bhNoteT _pendingPushTok
   _remSync _remSig _medWaitT _medAlertFloorAt window.__cubbyStepTest window._bip`);
 reason('the home-screen widget keeps its own rules for who it shows (widgetWipe)', '_wsBlocked _wsTimer _wsLastJson _wsLastAt _wsBlockAt _wsGlassKnown _wsDue _widgetLossOn');
 

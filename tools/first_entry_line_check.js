@@ -21,11 +21,16 @@
  *   - it appearing at all in the quiet-after-loss mode
  *   - it being spent on a paint that never happened, when she logs from the Log tab
  *
+ * Every case runs twice: on Today and on the Home from before. The line is the same code on both;
+ * what it points at is not. Today has one answer (a sentence and a row per kind), the Home from
+ * before has three cards that say "not yet".
+ *
  *   PORT=9758 node tools/serve.js &
  *   node tools/first_entry_line_check.js http://localhost:9758
  */
 const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
 const { tapEl } = require('../test/helpers/real-tap.js');   // Undo is tapped where a finger would (T124), never .click()
+const { homeBefore, BEFORE } = require('../test/helpers/home-before.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 /* No default. A fallback port grades whatever happens to be listening on it, which in this repo is
    usually another checkout: the reviewer of this very change lost two minutes to a serve.js that had
@@ -35,7 +40,8 @@ if (!BASE) { console.error('usage: node tools/first_entry_line_check.js http://l
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DAY = 86400000, HOUR = 3600000;
 let pass = 0, fail = 0;
-const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         got: ' + JSON.stringify(x) : '')); } };
+let TAG = '';   // which home the rows are grading, so a red row says where it went red
+const ok = (name, c, x) => { const n = TAG + name; if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         got: ' + JSON.stringify(x) : '')); } };
 
 // 10:00, plainly inside the waking day: nothing here should depend on the hour, and a check that
 // only runs in the afternoon is not a check.
@@ -50,8 +56,9 @@ const seed = (over) => Object.assign({
   timers: {}, milestones: [], meds: [], photos: [], vaccines: {}, pregnancy: null, notes: [],
 }, over || {});
 
-(async () => {
-  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
+async function suite(browser, today) {
+  TAG = today ? '[Today] ' : '[before] ';
+  console.log('\n=== ' + (today ? 'Today' : 'the Home from before') + ' ===');
   const page = await browser.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
@@ -62,7 +69,8 @@ const seed = (over) => Object.assign({
     window.Date = D;
   }, OFFSET);
   await page.setViewport({ width: 390, height: 844, hasTouch: true, isMobile: true });
-  await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
+  if (!today) await homeBefore(page);
+  await page.goto(BASE + '/app/?e2e=1' + (today ? '' : BEFORE), { waitUntil: 'networkidle2', timeout: 40000 });
   await page.evaluate(() => localStorage.setItem('cubby-quick-uid', 'local'));
 
   /* A reload every time, because "never repeated" is a claim about what survives a boot and the
@@ -94,18 +102,51 @@ const seed = (over) => Object.assign({
     return { text: (t ? t.textContent : '').replace(/\s+/g, ' ').trim(),
       buttons: [...el.querySelectorAll('button')].map((b) => (b.getAttribute('aria-label') || b.textContent || '').trim()) };
   });
-  const sinceCells = () => page.evaluate(() => [...document.querySelectorAll('#scroll .since-card')]
-    .map((c) => ({ k: c.querySelector('.k').textContent.trim(), v: c.querySelector('.v').textContent.trim() })));
+  /* What the top of the screen answers with. On the Home from before: the three since-cards. On Today:
+     the answer section, its sentence and its rows. A row's kind is read off the entry it opens, not off
+     its words. A missing section or card comes back as missing, and every test below fails on that. */
+  const answers = () => page.evaluate((onToday) => {
+    if (!onToday) {
+      return { cells: [...document.querySelectorAll('#scroll .since-card')]
+        .map((c) => ({ k: c.querySelector('.k').textContent.trim(), v: c.querySelector('.v').textContent.trim() })) };
+    }
+    const a = document.querySelector('#scroll section.td-answer');
+    if (!a) return { answer: null };
+    const txt = (el) => (el ? el.textContent : '').replace(/\s+/g, ' ').trim();
+    return { answer: txt(a.querySelector('h2')), rows: [...a.querySelectorAll('.td-row')].map((r) => {
+      const id = ((r.getAttribute('onclick') || '').match(/openEdit\('([^']*)'\)/) || [])[1];
+      const e = state.events.find((x) => String(x.id) === id);
+      return { type: e ? e.type : '', what: txt(r.querySelector('.td-what')), ago: txt(r.querySelector('.td-when b[data-since]')) };
+    }) };
+  }, today);
+  const silent = (a) => today
+    ? a.answer === 'Nothing logged yet.' && a.rows.length === 0
+    : a.cells.length === 3 && a.cells.every((c) => c.v === 'not yet');
+  const KIND = { feed: [0, 'Last feed'], sleep: [1, 'Last sleep'], diaper: [2, 'Last nappy'] };
+  const answered = (a, type) => today
+    ? !!a.answer && a.rows.some((r) => r.type === type && !!r.what && !!r.ago)
+    : a.cells.length === 3 && a.cells[KIND[type][0]].k === KIND[type][1] && a.cells[KIND[type][0]].v !== 'not yet';
+  const lineIsUnderTheAnswer = () => page.evaluate((sel) => {
+    const a = document.querySelector(sel), l = document.querySelector('#scroll .ww-line[data-tip="firstentry"]');
+    return !!(a && l && (a.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING));
+  }, today ? '#scroll section.td-answer' : '#scroll .since-row');
   /* Absent reads as empty rather than throwing, so a tree with the feature taken out reports every
      assertion it breaks instead of dying on the first null and looking like one small problem. */
   const T = (l) => (l && l.text) || '';
   const B = (l) => (l && l.buttons) || [];
 
+  console.log('\n0. the home this pass is grading is the one that is up');
+  {
+    await load(seed());
+    const home = await page.evaluate(() => ({ on: todayOn(), bar: [...document.querySelectorAll('.nav .nav-btn')].map((b) => b.innerText.trim()).join(' | ') }));
+    ok('(the home asked for is up)', home.on === today && home.bar === (today ? 'Today | Moments | Health' : 'Home | Log | Album | Health'), home);
+  }
+
   console.log('\n1. the very first nappy says what the home screen can now answer');
   {
     await load(seed());
-    const before = await sinceCells();
-    ok('the three cards start out saying nothing at all', before.length === 3 && before.every((c) => c.v === 'not yet') && before.filter((c) => c.v === 'not yet').length === 3, before);
+    const before = await answers();
+    ok('the home screen starts out saying nothing at all', silent(before), before);
     ok('and there is no line before she has logged', (await homeLine()) === null);
     await page.evaluate(() => { saveDiaper('wet'); });
     await sleep(120);
@@ -113,8 +154,9 @@ const seed = (over) => Object.assign({
     ok('the line is on the home screen after the first nappy', !!line && T(line).length > 0, line);
     ok('it opens by naming what just happened, not by counting it', /^That is the first one\./.test(T(line)), T(line));
     ok('it states the capability, using this baby\'s name', /when Robin last fed, slept and had a nappy is the top of your home screen/.test(T(line)), T(line));
-    const cells = await sinceCells();
-    ok('and it is telling the truth: the nappy card no longer says "not yet"', cells[2].k === 'Last nappy' && cells[2].v !== 'not yet', cells);
+    const after = await answers();
+    ok('and it is telling the truth: the home screen now gives the last nappy', answered(after, 'diaper'), after);
+    ok('and the line stands under the answer it is talking about', await lineIsUnderTheAnswer());
   }
 
   console.log('\n2. no count, no next step, no target');
@@ -126,7 +168,7 @@ const seed = (over) => Object.assign({
     ok('there is no number anywhere in it', !!line && !/\d/.test(T(line)), T(line));
     ok('it asks for nothing: no "log", "add", "try", "keep", "next"', !!line && !/\b(log|add|try|keep|next|now tap|why not)\b/i.test(T(line)), T(line));
     ok('and the only control on it is the way out', B(line).length === 1 && /hide/i.test(B(line)[0]), B(line));
-    const cta = await page.evaluate(() => [...document.querySelectorAll('#scroll .ww-line .btn-primary, #scroll .ww-line a, #scroll .ww-line .add-row')].length);
+    const cta = await page.evaluate(() => [...document.querySelectorAll('#scroll .ww-line[data-tip="firstentry"] :is(.btn-primary, a, .add-row)')].length);
     ok('no call to action is hiding in it', !!line && cta === 0, cta);
   }
 
@@ -199,8 +241,8 @@ const seed = (over) => Object.assign({
     await load(seed());
     await page.evaluate(() => { addEvent({ type: 'temperature', temp: 37.2, unit: 'C', time: now(), illnessId: null }); render(); });
     await sleep(120);
-    const cells = await sinceCells();
-    ok('the home screen still says "not yet" three times', cells.filter((c) => c.v === 'not yet').length === 3, cells);
+    const a = await answers();
+    ok('the home screen still says nothing about a feed, a sleep or a nappy', silent(a), a);
     ok('so nothing claims she can now see her last feed there', (await homeLine()) === null);
     await page.evaluate(() => { saveDiaper('wet'); });
     await sleep(120);
@@ -214,8 +256,10 @@ const seed = (over) => Object.assign({
     await sleep(150);
     await page.evaluate(() => { saveDiaper('wet'); });
     await sleep(150);
-    const onLog = await page.evaluate(() => document.querySelectorAll('#scroll .ww-line').length);
-    ok('nothing is drawn on the Log tab, which has no since-row to point at', onLog === 0, onLog);
+    /* Named by data-tip: Today has a second note of the same shape (picturedoor). On Today the Log page
+       is reached from the end of the day and not from the bar, and it has no answer to point at either. */
+    const onLog = await page.evaluate(() => ({ view: view, lines: document.querySelectorAll('#scroll .ww-line[data-tip="firstentry"]').length }));
+    ok('nothing is drawn on the Log tab, which has no answer to point at', onLog.view === 'log' && onLog.lines === 0, onLog);
     await page.evaluate(() => go('home'));
     await sleep(150);
     ok('and it is waiting for her when she gets to Home', (await homeLine()) !== null);
@@ -232,7 +276,7 @@ const seed = (over) => Object.assign({
     await page.evaluate(() => { saveDiaper('wet'); });
     await sleep(120);
     ok('there', (await homeLine()) !== null);
-    const clicked = await page.evaluate(() => { const x = document.querySelector('#scroll .ww-line .ww-x'); if (!x) return false; x.click(); return true; });
+    const clicked = await page.evaluate(() => { const x = document.querySelector('#scroll .ww-line[data-tip="firstentry"] .ww-x'); if (!x) return false; x.click(); return true; });
     ok('there is an × on it to tap', clicked === true);
     await sleep(150);
     ok('one tap on the × and it is gone', clicked && (await homeLine()) === null);
@@ -250,9 +294,9 @@ const seed = (over) => Object.assign({
     await sleep(250);
     ok('Undo is really under a finger there', !!(await tapEl(page, '#toast .toast-act') || {}).own);
     await sleep(150);
-    const cells = await sinceCells();
+    const a = await answers();
     ok('the entry is gone', (await page.evaluate(() => state.events.length)) === 0);
-    ok('the home screen says "not yet" again', cells.filter((c) => c.v === 'not yet').length === 3, cells);
+    ok('the home screen says nothing again', silent(a), a);
     ok('so "that is the first one" is not left hanging over it', (await homeLine()) === null);
     await page.evaluate(() => { saveDiaper('dirty'); });
     await sleep(120);
@@ -290,6 +334,7 @@ const seed = (over) => Object.assign({
   }
 
   console.log('\n12. the quiet mode stays quiet');
+  // The quiet home after a loss is one frame whichever home is switched on. The controls here are on the home graded.
   {
     await load(seed({ lossHolding: { local: { at: now - 3 * DAY } } }));
     const holding = await page.evaluate(() => !!myLossHolding());
@@ -338,8 +383,8 @@ const seed = (over) => Object.assign({
     await load(twins());
     await page.evaluate(() => { targetSetOne('b2'); saveDiaper('wet'); });
     await sleep(150);
-    const cells = await sinceCells();
-    ok('Wren\'s nappy leaves Robin\'s three cards saying "not yet"', cells.filter((c) => c.v === 'not yet').length === 3, cells);
+    const a = await answers();
+    ok('Wren\'s nappy leaves Robin\'s answer saying nothing', silent(a), a);
     const line = await homeLine();
     ok('so nothing tells her Robin\'s row now answers, and nothing says Wren in Robin\'s place', line === null, line);
     const wrote = await page.evaluate(() => state.events.map((e) => e.babyId + ':' + e.type));
@@ -351,9 +396,9 @@ const seed = (over) => Object.assign({
     await sleep(150);
     const line2 = await homeLine();
     ok('Robin\'s own first nappy gets the line', !!line2, line2);
-    ok('and it names Robin, the baby whose cards just changed', /when Robin last fed/.test(T(line2)), T(line2));
-    const cells2 = await sinceCells();
-    ok('which is true: Robin\'s nappy card has stopped saying "not yet"', cells2[2].v !== 'not yet', cells2);
+    ok('and it names Robin, the baby whose answer just changed', /when Robin last fed/.test(T(line2)), T(line2));
+    const a2 = await answers();
+    ok('which is true: the home screen now gives Robin\'s last nappy', answered(a2, 'diaper'), a2);
   }
 
   console.log('\n14b. and "Both" still counts, because the row on screen is one of them');
@@ -393,9 +438,9 @@ const seed = (over) => Object.assign({
     await sleep(150);
     await page.evaluate(() => { state.activeBabyId = 'b2'; go('home'); });
     await sleep(200);
-    const cells = await sinceCells();
-    ok('Wren\'s cards say "not yet", because it was Robin who was logged', cells.filter((c) => c.v === 'not yet').length === 3, cells);
-    ok('so nothing is said over Wren\'s row', (await homeLine()) === null);
+    const a = await answers();
+    ok('Wren\'s answer says nothing, because it was Robin who was logged', silent(a), a);
+    ok('so nothing is said over Wren\'s answer', (await homeLine()) === null);
     const spent = await page.evaluate(() => !!JSON.parse(localStorage.getItem('cubby-seen-local') || '{}').tip_firstentry);
     ok('and nothing was spent there either', spent === false);
     await page.evaluate(() => { state.activeBabyId = 'b1'; render(); });
@@ -421,8 +466,8 @@ const seed = (over) => Object.assign({
     ok('nothing is drawn on the Log tab, where the rituals live', (await page.evaluate(() => document.querySelectorAll('#scroll .ww-line[data-tip="firstentry"]').length)) === 0);
     await page.evaluate(() => go('home'));
     await sleep(200);
-    const cells = await sinceCells();
-    ok('her feed card has stopped saying "not yet"', cells[0].k === 'Last feed' && cells[0].v !== 'not yet', cells);
+    const a = await answers();
+    ok('the home screen now gives her last feed', answered(a, 'feed'), a);
     const line = await homeLine();
     ok('and the line is waiting for her on Home', !!line, line);
     ok('same sentence, her baby\'s name', /^That is the first one\./.test(T(line)) && /when Robin last fed/.test(T(line)), T(line));
@@ -438,8 +483,8 @@ const seed = (over) => Object.assign({
     ok('shown after the tick', (await homeLine()) !== null);
     await page.evaluate(() => toggleRoutine('r1'));
     await sleep(200);
-    const cells = await sinceCells();
-    ok('un-ticking puts the row back to "not yet"', cells.filter((c) => c.v === 'not yet').length === 3, cells);
+    const a = await answers();
+    ok('un-ticking takes the answer back to nothing', silent(a), a);
     const spent = await page.evaluate(() => !!JSON.parse(localStorage.getItem('cubby-seen-local') || '{}').tip_firstentry);
     ok('so the mark is given back, and her real first entry still gets it', spent === false);
     await page.evaluate(() => { saveDiaper('wet'); });
@@ -462,8 +507,8 @@ const seed = (over) => Object.assign({
         { id: 'b1', name: 'Robin', birth: now - 700 * DAY, sex: 'F', routines: [], doctors: [], allergies: [] },
         { id: 'b2', name: 'Wren', birth: now - 2 * DAY, sex: 'M', routines: [], doctors: [], allergies: [] },
       ], activeBabyId: 'b2', events: evs }));
-    const before = await sinceCells();
-    ok('the newborn\'s row says "not yet" three times', before.filter((c) => c.v === 'not yet').length === 3, before);
+    const before = await answers();
+    ok('the newborn\'s own answer says nothing yet', silent(before), before);
     ok('and nothing is said before she logs', (await homeLine()) === null);
     await page.evaluate(() => { saveDiaper('wet'); });
     await sleep(150);
@@ -483,6 +528,14 @@ const seed = (over) => Object.assign({
   }
 
   ok('no page errors throughout', errs.length === 0, errs.slice(0, 3));
+  await page.close();
+}
+
+(async () => {
+  const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--disable-gpu'] });
+  // Today first: the Home from before plants a switch in storage, and storage is shared between pages.
+  await suite(browser, true);
+  await suite(browser, false);
   await browser.close();
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   console.log(fail ? 'FIRST-ENTRY-LINE: FAIL' : 'FIRST-ENTRY-LINE: PASS');

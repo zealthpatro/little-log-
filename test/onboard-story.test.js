@@ -768,6 +768,20 @@ const DASH = /[\u2013\u2014]/;
       ok('R1 a baby set up elsewhere: the story steps aside, Home shows Robin, and nothing she typed was saved', r.gone && /Robin/.test(r.home) && r.babies.join() === 'Robin', { gone: r.gone, babies: r.babies, home: r.home.slice(0, 120) });
       await p.close();
     }
+    // R1b the same arrival with the new Today switched on (config/app rollout.homeAnswer, app/today.js): the story steps aside,
+    // the new Today is drawn for Robin, and nothing under it is blank
+    {
+      const p = await page({ cfg: { rollout: { homeAnswer: 'all' } } });
+      await tap(p, '[data-obs-act="stage:baby"]'); await type(p, '#obsName0', 'Ro');
+      await arrive(p, 'baby'); await sleep(300);
+      const r = await p.evaluate(() => { const t = (q) => { const e = document.querySelector(q); return e ? e.innerText.replace(/\s+/g, ' ').trim() : ''; };
+        return { on: typeof todayOn === 'function' && todayOn(), story: !!document.getElementById('obStory'), bar: [...document.querySelectorAll('.nav-btn')].map((e) => e.innerText.trim()).join(' | '),
+          greet: t('.home-answer .td-greet'), answer: t('.home-answer .td-answer'), quick: document.querySelectorAll('.home-answer .actions .action').length, app: t('#app').slice(0, 160), babies: state.babies.map((x) => x.name) }; });
+      ok('(R1b the new Today is switched on for this row)', r.on, r);
+      ok('R1b a baby set up elsewhere, new Today on: the story steps aside and the new Today is drawn for Robin', !r.story && r.bar === 'Today | Moments | Health' && /Robin/.test(r.app) && r.babies.join() === 'Robin', r);
+      ok('R1b nothing blank under it: the greeting, the answer and her quick logs are there', !!r.greet && /^Nothing logged yet\./.test(r.answer) && r.quick > 0, r);
+      await p.close();
+    }
     // R2 a pregnancy set up elsewhere while she is on the first step: the story goes and the pregnancy shows
     {
       const p = await page();

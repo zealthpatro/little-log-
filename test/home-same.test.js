@@ -72,6 +72,19 @@
  * go red, since a mutant that also empties D0 moves both sides. R9 counts a subtree as one element. Run against d366bcde with the markers taken out, 3,213 of 7,268 checks fail and none passes
  * on an empty reading (every comparison also asserts that it read something).
  *
+ * BOTH HOMES (29 Dec 2026). The code draws Today, and config/app rollout.homeAnswer 'off' draws the Home from before. This
+ * file runs twice in tools/gates.js: as the code has it (home-same), and with --home-before (home-same-before).
+ *   Today places two of the feed's widgets itself. The alert pills stand in an anchor of their own, directly under the
+ *   quick logs (app/today.js prints <!--a:alerts-->), and what came in while she was away is the line above the answer,
+ *   which is no widget. Everything else is the same widget with the same markup, so what Today should show is EXPECTED
+ *   with those two taken out of the feed (expectedFor), inside Today's own frame (FRAME_LANDMARKS).
+ *   The Home from before is only drawn while the document says so, so on that run every document carries the switch
+ *   (asked()), the household with "no document" has a document that holds nothing else, and the three documents that
+ *   are not objects (D2c, D2d, D2e) are left to Today's run: a document that cannot be read cannot carry a switch, so
+ *   the home it leaves is Today. For the same reason the planted cache that must NOT be read (cacheoff) is Today's.
+ *   Mutants: the reader's, the harness's and the app's are seen red on Today's run; the other run adds the ones only
+ *   the Home from before can see (B1, B2) and B5, which each home catches on an assertion of its own.
+ *
  * Check names: F.<what> the reader on staged markup; D0.<hh>.<what>; <doc>.<hh>.<boot|live|cache|cacheoff>.<what>;
  * E.<what> a boot that throws, to see the .errors assertion go red; COV.<what>.
  * Households H3b, H3c, H3d (coach mark, tips, good read) and H12 (the guide) are there so that every id in the
@@ -88,6 +101,8 @@ const { spawn } = require('child_process');
 const puppeteer = require('puppeteer-core');
 const { downloadBehavior } = require('../tools/gate_downloads.js');
 const { closeServer } = require('../tools/close_server.js');   // every server here closes through the one helper
+const { BEFORE_ASKED, ASKED_NAME } = require('./helpers/home-before.js');   // --home-before: grade the Home from before
+const TODAY = !BEFORE_ASKED;
 
 const ROOT = path.join(__dirname, '..');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -117,8 +132,15 @@ const DEFAULT_ORDER = {
 };
 const LOCKED = ['consent', 'alerts', 'dose', 'vaccine', 'illness', 'fever', 'visit', 'preg-weeks'];
 const ALL_IDS = [].concat(DEFAULT_ORDER.top, DEFAULT_ORDER.feed, DEFAULT_ORDER.alerts);
-// Home's frame, in DOM order: the landmarks outside the anchors that the plan fixes.
-const FRAME_LANDMARKS = ['div.since-row.stagger', '[a:top]', 'div.sec-title.with-act', 'div.actions.stagger', '[a:feed]', 'div.today-strip'];
+// Home's frame, in DOM order: the landmarks outside the anchors that the plan fixes. Today's is its own: the greeting, the
+// answer, the top slot, the quick logs, the pills' own place directly under them, the day, and the feed last.
+const FRAME_LANDMARKS = TODAY
+  ? ['div.td-top', 'section.td-answer', '[a:top]', 'div.sec-title.with-act', 'div.actions.stagger', '[a:alerts]', 'div.td-day', '[a:feed]']
+  : ['div.since-row.stagger', '[a:top]', 'div.sec-title.with-act', 'div.actions.stagger', '[a:feed]', 'div.today-strip'];
+const ANCHOR_ORDER = TODAY ? ['top', 'alerts', 'feed'] : ['top', 'feed'];   // the anchors a home prints, always, in this order
+const TODAY_PLACES = ['alerts', 'away'];   // the two feed widgets Today places itself (see the head of this file)
+// On Today nothing may stand between the quick-log tiles and the pills' place: a due dose is the next thing under her thumb.
+const pillsPlaceOk = (frame) => !TODAY || frame[frame.indexOf('[a:alerts]') - 1] === 'div.actions.stagger';
 
 /* ------------------------------------------------------------------------------------------------
  * The households. Fictional babies. `o` is what the seed builder reads.
@@ -162,6 +184,12 @@ const LOCKED_SURVIVAL = {
 /* EXPECTED: L1, L2, n, s and skipped per household, recorded with --print and read by hand (see the report). n and s are
    per widget key (anchor:id): n the top-level elements between its markers, s every element in that subtree (a pill's
    own children included). skipped is the widgets whose text is empty or under 12 characters (none today). */
+function expectedFor(id) {   // EXPECTED as the home this run grades should show it
+  const E = EXPECTED[id]; if (!E || !TODAY) return E;
+  const placed = (k) => /^feed:/.test(k) && TODAY_PLACES.includes(k.slice(5));
+  const drop = (o) => { const out = {}; Object.keys(o).forEach((k) => { if (!placed(k)) out[k] = o[k]; }); return out; };
+  return { l1: { top: E.l1.top, feed: E.l1.feed.filter((x) => !TODAY_PLACES.includes(x)), alerts: E.l1.alerts }, l2: E.l2, n: drop(E.n), s: drop(E.s), skipped: E.skipped };
+}
 const EXPECTED = {
   // H1: a new baby with nothing logged: the Get started list holds the one place, so the coach mark, tips, nudge and poster stand down; the good read waits
   H1: { l1: {"top":[],"feed":["hero","get-started","ask"],"alerts":[]},
@@ -292,7 +320,7 @@ const D4 = { key: 'D4', doc: readJson('docs/config-app.json') };   // the operat
 const D5 = { key: 'D5', doc: { home: { order: { feed: rev(DEFAULT_ORDER.feed), alerts: rev(DEFAULT_ORDER.alerts) } } } };   // feed and alerts reversed
 const X1 = { key: 'X1', doc: { home: { hide: ALL_IDS.slice() } } };   // hide everything there is
 const X2 = { key: 'X2', doc: { home: { order: { top: rev(DEFAULT_ORDER.top), feed: rev(DEFAULT_ORDER.feed), alerts: rev(DEFAULT_ORDER.alerts) } } } };   // every anchor reversed
-const X3 = { key: 'X3', doc: { home: { order: { top: ['<img src=x onerror=alert(1)>', '__proto__', 42, null, ['consent'], 'consent'], feed: ['constructor', 'dose', {}, ['hero'], 'alerts', '', 'hero'], alerts: ['<script>', 'hide', ['dose'], 'dose', 'alerts', 'consent'] } } } };   // junk first, and a one-id list, which String() turns into the id
+const X3 = { key: 'X3', doc: { home: { order: { top: ['<img src=x onerror=alert(1)>', '__proto__', 42, null, ['consent'], 'consent'], feed: ['constructor', 'dose', {}, ['hero'], 'alerts', '', 'ask', 'hero'], alerts: ['<script>', 'hide', ['dose'], 'dose', 'alerts', 'consent'] } } } };   // junk first, and a one-id list, which String() turns into the id. ask before hero, so the document moves something on Today too, where the alerts are no feed widget
 const X4 = { key: 'X4', doc: { home: { order: { feed: ['server', 'ask', 'good-read'].concat(DEFAULT_ORDER.feed) } } } };   // the server card first
 // X5: n documents from a seeded generator. The seed is printed on a failure (and --seed=<n> replays it).
 function mulberry32(a) { return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -312,7 +340,18 @@ function x5Docs(seed, n) {
   }
   return out;
 }
+const noObj = (d) => d === null || typeof d !== 'object' || Array.isArray(d);
+/* The document as this run hands it to the app. Today: as written. The Home from before: with the switch that draws it,
+   which a phone on the way back holds in the same document. "No document" is then the switch alone. */
+const asked = (d) => {
+  if (TODAY) return d;
+  if (d === null || d === undefined) return { rollout: { homeAnswer: 'off' } };
+  if (noObj(d)) throw new Error('a document that is not an object cannot carry the switch: it belongs to Today\'s run');
+  const r = d.rollout, ro = r && typeof r === 'object' && !Array.isArray(r) ? r : {};
+  return { ...d, rollout: { ...ro, homeAnswer: 'off' } };   // a spread, so an own "__proto__" key stays data (D3c)
+};
 const withBase = (h, d) => {   // a household's own document (the team's card) travels with every document
+  d = asked(d);
   if (!h.base) return d;
   if (d === null || typeof d !== 'object' || Array.isArray(d)) return d;
   return { ...d, layout: h.base.layout };   // a spread copies an own "__proto__" key as data; Object.assign would call the setter and lose it
@@ -656,6 +695,10 @@ const FIX = {
   textOnce: '<!--a:top--><!--w:consent--><div>Export the family data</div><!--/w:consent--><!--/a:top-->' + wrap('<!--w:hero--><div>Three feeds so far today</div><!--/w:hero-->'),
   textTwice: '<!--a:top--><!--w:consent--><div>Export the family data</div><!--/w:consent--><!--/a:top-->' + wrap('<!--w:hero--><div>Three feeds so far today</div><div>Export the family data</div><!--/w:hero-->'),   // the banner is also printed inside the hero
   textShort: wrap('<!--w:hero--><div>3 feeds</div><!--/w:hero-->'),                // under TEXT_MIN characters: skipped, and said so
+  // Today: the pills in an anchor of their own under the quick logs, and the same pill with its place lost
+  today: '<div class="td-top">g</div><section class="td-answer">a</section><!--a:top--><!--/a:top--><div class="sec-title with-act">q</div><div class="actions stagger">a</div>\n    <!--a:alerts-->\n    <!--w:dose--><div class="pill">d</div><!--/w:dose-->\n    <!--/a:alerts-->\n    <div class="td-day">d</div>' + wrap('<!--w:hero--><div class="hero">h</div><!--/w:hero-->'),
+  loosePill: '<!--a:top--><!--/a:top--><div class="actions stagger">a</div><!--w:dose--><div class="pill">d</div><!--/w:dose-->' + wrap('<!--w:hero--><div class="hero">h</div><!--/w:hero-->'),
+  feedInPills: '<!--a:top--><!--/a:top--><!--a:alerts--><!--w:hero--><div class="hero">h</div><!--/w:hero--><!--/a:alerts-->' + wrap(''),
 };
 async function readFixture(page, html, readerSrc) {
   await page.setContent('<!doctype html><div id="root" class="home-today">' + html + '</div>');
@@ -672,6 +715,12 @@ async function fixturesSection(browser, readerSrc) {
      J(g.frame) === J(['div.greeting', 'div.since-row.stagger', '[a:top]', 'div.sec-title.with-act', 'div.actions.stagger', '[a:feed]', 'div.today-strip']) && !g.problems.length && !g.unclaimed.length &&
      g.html['top:coach'] === '<div class="coach">c</div>' && g.html['alerts:dose'] === '<div class="pill">d</div>', g);
   ck('F.pills', J(g.anchors.alerts) === J(['dose', 'month']) && !g.anchors.feed.includes('dose') && !g.anchors.feed.includes('month'), g.anchors);
+  const ty = rd.today;
+  ck('F.today', J(ty.anchors) === J({ top: [], feed: ['hero'], alerts: ['dose'] }) && J(ty.anchorOrder) === J(['top', 'alerts', 'feed']) &&
+     J(ty.frame) === J(['div.td-top', 'section.td-answer', '[a:top]', 'div.sec-title.with-act', 'div.actions.stagger', '[a:alerts]', 'div.td-day', '[a:feed]']) && !ty.problems.length && !ty.unclaimed.length &&
+     ty.html['alerts:dose'] === '<div class="pill">d</div>' && sortedJ(ty.counts) === sortedJ({ 'alerts:dose': 1, 'feed:hero': 1 }), ty);
+  ck('F.loose-pill', has(rd.loosePill, /widget dose is outside every anchor/), rd.loosePill.problems);
+  ck('F.feed-in-pills', has(rd.feedInPills, /hero is not a widget of anchor alerts/), rd.feedInPills.problems);
   ck('F.unclosed', has(rd.unclosed, /close of a:feed/) , rd.unclosed.problems);
   ck('F.stray', has(rd.stray, /close of w:tips without its open/), rd.stray.problems);
   ck('F.unclosed-eof', has(rd.eof, /unclosed w:hero/) && has(rd.eof, /unclosed a:feed/), rd.eof.problems);
@@ -708,13 +757,14 @@ async function fixturesSection(browser, readerSrc) {
 /* ------------------------------------------------------------------------------------------------
  * The run.
  * ---------------------------------------------------------------------------------------------- */
-const DOCS_D = [{ key: 'D1', doc: COMPILED_DEFAULTS }].concat(BROKEN, NOISE, [D4]);
+const DOCS_D = [{ key: 'D1', doc: COMPILED_DEFAULTS }].concat(BROKEN, NOISE, [D4]).filter((d) => TODAY || !noObj(d.doc));   // see the head: what is not an object is Today's
 const DOCS_X = [X1, X2, X3, X4];
 const X5_N = 20;
 const CACHE_HH = ['H8', 'H11'];     // the sick day with every locked pill, and the dose with the team's card
 const CACHE_DOCS = [X1, X4];        // hide everything there is; the server card first
 const CACHE_OFF = [X1];             // the same cache, planted, with no cfgcache: the read stays skipped (households with a card of their own are left out: their D0 baseline carries the card by installDoc)
-const lockedOf = (h) => { const L = LOCKED_SURVIVAL[h]; return [].concat(L.top.map((id) => ['top', id]), L.feed.map((id) => ['feed', id]), L.alerts.map((id) => ['alerts', id])); };
+// On Today the alerts are no widget of the feed: their place is an anchor, which the frame holds.
+const lockedOf = (h) => { const L = LOCKED_SURVIVAL[h]; return [].concat(L.top.map((id) => ['top', id]), (TODAY ? [] : L.feed).map((id) => ['feed', id]), L.alerts.map((id) => ['alerts', id])); };
 const keyOf = (anchor, id) => anchor + ':' + id;
 function l1Diff(a, b) {
   const out = [];
@@ -731,7 +781,7 @@ function l3Diff(a, b) {
 }
 /* Nothing malformed, nothing unclaimed, and the reader read something: both anchors printed and at least one id
    (a tree with no markers reads as an empty home, and "empty equals empty" must never pass for "the same"). */
-const readSomething = (r) => r && J(r.anchorOrder) === J(['top', 'feed']) && r.anchors.top.length + r.anchors.feed.length + r.anchors.alerts.length > 0;
+const readSomething = (r) => r && J(r.anchorOrder) === J(ANCHOR_ORDER) && r.anchors.top.length + r.anchors.feed.length + r.anchors.alerts.length > 0;
 /* Each widget's own text appears exactly once in the page's text. Per widget (the pieces between its markers, as the browser
    renders them, whitespace collapsed) it counts how often that text occurs in .home-today's innerText: 0 means the page
    lost it, 2 means something printed it twice. No golden: a widget is only compared with the page around it. A widget
@@ -789,18 +839,17 @@ async function runSuite(browser, base, o) {
   const xDocs = DOCS_X.filter((d) => want(d.key)).concat(want('X5') ? x5Docs(o.seed, X5_N) : []).filter((d) => !o.docs.length || o.docs.includes(d.key) || o.docs.includes(d.key.split('-')[0]));
   const lockedHH = hhs.filter((h) => LOCKED_SURVIVAL[h.id]);
   const cacheJobs = want('cache') ? CACHE_DOCS.flatMap((d) => hhs.filter((h) => CACHE_HH.includes(h.id)).map((h) => ({ d, h }))) : [];
-  const cacheOff = want('cache') ? CACHE_OFF.flatMap((d) => hhs.filter((h) => CACHE_HH.includes(h.id) && !h.base).map((h) => ({ d, h }))) : [];
+  const cacheOff = want('cache') && TODAY ? CACHE_OFF.flatMap((d) => hhs.filter((h) => CACHE_HH.includes(h.id) && !h.base).map((h) => ({ d, h }))) : [];
   const needBase = want('D0') || wantD.length || wantD5 || xDocs.length || cacheJobs.length;
   const T = {};   // finished readings by key
   const tasks = [];
   const add = (key, fn) => tasks.push({ key, fn });
   const docFor = (h, d) => withBase(h, d);
   const bootTask = (key, h, doc) => add(key, async () => { const x = await bootRead(browser, base, h, { boot: true, doc }, o.readerSrc); const out = { rd: x.rd, fp: x.fp, errs: x.hdl.errs.slice(), clock: x.hdl.clock, applied: x.hdl.applied, proto: x.hdl.proto }; await closeBoot(x.hdl); return out; });
-  if (needBase) hhs.forEach((h) => bootTask('D0|' + h.id, h, h.base || null));
+  if (needBase) hhs.forEach((h) => bootTask('D0|' + h.id, h, asked(h.base || null)));
   // A document that is not an object cannot carry the household's own card, so it is judged against the same
   // household booted with no document at all.
-  const noObj = (d) => d === null || typeof d !== 'object' || Array.isArray(d);
-  if (wantD.some((d) => noObj(d.doc))) hhs.filter((h) => h.base).forEach((h) => bootTask('D0n|' + h.id, h, null));
+  if (wantD.some((d) => noObj(d.doc))) hhs.filter((h) => h.base).forEach((h) => bootTask('D0n|' + h.id, h, null));   // Today's run only: the other has no such document
   wantD.forEach((d) => hhs.forEach((h) => bootTask(d.key + '|' + h.id + '|boot', h, docFor(h, d.doc))));
   if (wantD5) hhs.forEach((h) => bootTask('D5|' + h.id + '|boot', h, docFor(h, D5.doc)));
   xDocs.forEach((d) => {
@@ -822,7 +871,7 @@ async function runSuite(browser, base, o) {
   });
   // live mode: first paint with no document (the household's own card aside), then the document and a render, as store-firebase does
   const liveTask = (key, h, docs) => add(key, async () => {
-    const x = await bootRead(browser, base, h, h.base ? { boot: true, doc: h.base } : null, o.readerSrc);
+    const x = await bootRead(browser, base, h, h.base || !TODAY ? { boot: true, doc: asked(h.base || null) } : null, o.readerSrc);
     const out = { base: x.rd, steps: {}, errs: null };
     for (const d of docs) { await applyLive(x.hdl, docFor(h, d.doc)); out.steps[d.key] = await readHome(x.hdl); out.steps[d.key].proto = x.hdl.proto; }
     out.errs = x.hdl.errs.slice(); await closeBoot(x.hdl); return out;
@@ -842,14 +891,17 @@ async function runSuite(browser, base, o) {
     const t = get('D0|' + h.id); if (broke('D0.' + h.id, t)) return;
     D0[h.id] = t;
     if (!want('D0')) return;
-    const n = 'D0.' + h.id, rd = t.rd, E = EXPECTED[h.id];
+    const n = 'D0.' + h.id, rd = t.rd, E = expectedFor(h.id);
     ck(n + '.staged', !!rd.r, 'no .home-today');
     if (!rd.r) return;
     ck(n + '.clock', clockOk(t.clock, h.hour), t.clock);
     ck(n + '.expected', !!E, 'EXPECTED has no entry for ' + h.id + ' (run --print, read it, paste it)');
     if (E) { ck(n + '.l1', J(l1Of(rd.r)) === J(E.l1), { got: l1Of(rd.r), want: E.l1 }); ck(n + '.l2', J(rd.one) === J(E.l2), { got: rd.one, want: E.l2 }); ck(n + '.l3n', !!E.n && sortedJ(rd.r.counts) === sortedJ(E.n), { got: rd.r.counts, want: E.n }); ck(n + '.l3sub', !!E.s && sortedJ(rd.r.subs) === sortedJ(E.s), { got: rd.r.subs, want: E.s }); ck(n + '.skipped', Array.isArray(E.skipped) && J(textReport(rd.r).skipped) === J(E.skipped), { got: textReport(rd.r).skipped, want: E.skipped }); }
     ['top', 'feed', 'alerts'].forEach((a) => ck(n + '.order.' + a, subseq(rd.r.anchors[a], DEFAULT_ORDER[a]), { got: rd.r.anchors[a], default: DEFAULT_ORDER[a] }));
-    ck(n + '.frame', J(landmarks(rd.r.frame)) === J(FRAME_LANDMARKS) && J(rd.r.anchorOrder) === J(['top', 'feed']), { landmarks: landmarks(rd.r.frame), anchors: rd.r.anchorOrder });
+    ck(n + '.frame', J(landmarks(rd.r.frame)) === J(FRAME_LANDMARKS) && J(rd.r.anchorOrder) === J(ANCHOR_ORDER) && pillsPlaceOk(rd.r.frame), { landmarks: landmarks(rd.r.frame), anchors: rd.r.anchorOrder, frame: rd.r.frame });
+    // What came in while she was away: a feed widget on the Home from before (EXPECTED.H4), the line above the answer on Today.
+    if (h.o.away) ck(n + '.says-away', TODAY ? rd.r.frame.includes('button.td-handoff') && rd.r.frame.indexOf('button.td-handoff') < rd.r.frame.indexOf('section.td-answer') : rd.r.anchors.feed[0] === 'away', { frame: rd.r.frame, feed: rd.r.anchors.feed });
+    else ck(n + '.no-away', !rd.r.frame.includes('button.td-handoff') && !rd.r.anchors.feed.includes('away'), { frame: rd.r.frame, feed: rd.r.anchors.feed });
     clean(n, rd);
     errorsCheck(n + '.errors', t.errs);
     ck(n + '.applied', t.applied === true, 'the document was never handed to cubbyApplyConfig');
@@ -909,7 +961,9 @@ async function runSuite(browser, base, o) {
         if (a === 'alerts' || a === 'top') { const k = keyOf(a, id); ck(n + tag + '.markup', r.html[k] !== undefined && r.html[k] === base0.rd.r.html[k], { id, got: r.html[k], d0: base0.rd.r.html[k], note: seedNote }); }
       });
       const f = r.anchors.feed;
-      ck(n + tag + '.alerts-before-server', f.includes('alerts') && (!f.includes('server') || f.indexOf('alerts') < f.indexOf('server')), { feed: f, note: seedNote });
+      // No offer above a due dose. Before: the server card comes after the alerts inside the feed. Today: the pills' place is above the whole feed.
+      if (TODAY) ck(n + tag + '.alerts-before-server', r.frame.indexOf('[a:alerts]') >= 0 && r.frame.indexOf('[a:alerts]') < r.frame.indexOf('[a:feed]') && !f.includes('alerts'), { frame: r.frame, feed: f, note: seedNote });
+      else ck(n + tag + '.alerts-before-server', f.includes('alerts') && (!f.includes('server') || f.indexOf('alerts') < f.indexOf('server')), { feed: f, note: seedNote });
       if (d.key === 'X1') {   // the companion: hide-all must remove what is not locked (hero at least), and keep exactly the locked
         ck(n + tag + '.removes-hero', A.feed.includes('hero') && !r.anchors.feed.includes('hero'), { d0: A.feed, x1: r.anchors.feed });
         ['top', 'feed', 'alerts'].forEach((a) => ck(n + tag + '.only-locked.' + a, J(r.anchors[a]) === J(A[a].filter((id) => LOCKED.includes(id))), { got: r.anchors[a], want: A[a].filter((id) => LOCKED.includes(id)) }));
@@ -920,8 +974,8 @@ async function runSuite(browser, base, o) {
       }
     });
     if (['X2', 'X3', 'X4'].includes(d.key) && h.id === 'H11') ck(n + '.server-present', rd.r.anchors.feed.includes('server'), rd.r.anchors.feed);
-    ck(n + '.frame', J(rd.r.frame) === J(base0.rd.r.frame) && J(landmarks(rd.r.frame)) === J(FRAME_LANDMARKS) && J(rd.r.anchorOrder) === J(['top', 'feed']), { got: rd.r.frame, d0: base0.rd.r.frame, note: seedNote });
-    { const sk = textReport(rd.r).skipped, sk0 = (EXPECTED[h.id] || {}).skipped || ['(no EXPECTED entry)']; ck(n + '.skipped', sk.every((k) => sk0.includes(k)), { got: sk, expected: sk0, note: seedNote }); }   // a document that hides or reorders can only take widgets away: nothing it leaves may be emptier than EXPECTED says the household is (the literal, not D0 of the same run: a mutant moves both)
+    ck(n + '.frame', J(rd.r.frame) === J(base0.rd.r.frame) && J(landmarks(rd.r.frame)) === J(FRAME_LANDMARKS) && J(rd.r.anchorOrder) === J(ANCHOR_ORDER) && pillsPlaceOk(rd.r.frame), { got: rd.r.frame, d0: base0.rd.r.frame, note: seedNote });
+    { const sk = textReport(rd.r).skipped, sk0 = (expectedFor(h.id) || {}).skipped || ['(no EXPECTED entry)']; ck(n + '.skipped', sk.every((k) => sk0.includes(k)), { got: sk, expected: sk0, note: seedNote }); }   // a document that hides or reorders can only take widgets away: nothing it leaves may be emptier than EXPECTED says the household is (the literal, not D0 of the same run: a mutant moves both)
     clean(n, rd);
     if (mode !== 'live') {
       errorsCheck(n + '.errors', t0.errs);
@@ -986,7 +1040,9 @@ async function runSuite(browser, base, o) {
   // ---- coverage: every id in the registry drew at least once somewhere
   if (want('D0') && !o.only.length) {
     const rds = hhs.map((h) => D0[h.id] && D0[h.id].rd.r).filter(Boolean);
-    ck('COV.every-id', missingIds(rds).length === 0, { neverDrawn: missingIds(rds) });
+    const never = missingIds(rds).filter((id) => !(TODAY && TODAY_PLACES.includes(id)));   // Today places those two itself: the frame and .says-away hold them
+    ck('COV.every-id', never.length === 0, { neverDrawn: never });
+    ck('COV.away-somewhere', hhs.some((h) => h.o.away), 'no household has something that came in while she was away');
     const h11 = D0.H11 && D0.H11.rd.r;
     ck('COV.server-in-H11', !!h11 && h11.anchors.feed.includes('server'), h11 && h11.anchors.feed);
   }
@@ -996,7 +1052,7 @@ async function runSuite(browser, base, o) {
 /* --print: what each household shows with no document, in the shape EXPECTED is written. */
 async function printMode(browser) {
   const hs = HH.filter((h) => !ONLY.length || ONLY.includes(h.id));
-  const res = await pool(hs, CONC, async (h) => { const x = await bootRead(browser, BASE, h, h.base ? { boot: true, doc: h.base } : null, READER_SRC); const probe = PROBE ? await x.hdl.page.evaluate(PROBE) : undefined; await closeBoot(x.hdl); return { h, rd: x.rd, fp: x.fp, probe, errs: x.hdl.errs, clock: x.hdl.clock }; });
+  const res = await pool(hs, CONC, async (h) => { const x = await bootRead(browser, BASE, h, h.base || !TODAY ? { boot: true, doc: asked(h.base || null) } : null, READER_SRC); const probe = PROBE ? await x.hdl.page.evaluate(PROBE) : undefined; await closeBoot(x.hdl); return { h, rd: x.rd, fp: x.fp, probe, errs: x.hdl.errs, clock: x.hdl.clock }; });
   res.forEach(({ h, rd, fp, probe, errs, clock }) => {
     console.log('// ' + h.id + ' ' + h.label + ' | clock ' + J(clock) + (errs.length ? ' | PAGE ERRORS ' + J(errs.slice(0, 2)) : ''));
     if (probe !== undefined) console.log('//   probe ' + J(probe));
@@ -1056,11 +1112,11 @@ async function serveTree(tmp, port) {
 /* Mutants of the app. Each edit must apply exactly where it says, or the mutant proves nothing. `run` is what
    it is graded on (the sections, households and documents that can see it), `want` the assertion it must turn red. */
 const APP_MUTANTS = [
-  { id: 'B1', what: 'swaps away and hero in the registry', edits: [["[['away',0],['hero',0],", "[['hero',0],['away',0],"]], run: { sections: ['D0'], only: ['H4'] }, want: ['D0.H4.l1'] },
-  { id: 'B2', what: 'puts the top slot below Quick log', edits: [["    ${slot('top')}\n    ${quickBlock}\n", "    ${quickBlock}\n    ${slot('top')}\n"]], run: { sections: ['D0'], only: ['H8'] }, want: ['D0.H8.frame'] },
+  { id: 'B1', home: 'before', what: 'swaps away and hero in the registry', edits: [["[['away',0],['hero',0],", "[['hero',0],['away',0],"]], run: { sections: ['D0'], only: ['H4'] }, want: ['D0.H4.l1'] },
+  { id: 'B2', home: 'before', what: 'puts the top slot below Quick log', edits: [["    ${slot('top')}\n    ${quickBlock}\n", "    ${quickBlock}\n    ${slot('top')}\n"]], run: { sections: ['D0'], only: ['H8'] }, want: ['D0.H8.frame'] },
   { id: 'B3', what: 'adds visit to the gentle list (one card at a time then waits it out)', edits: [["const gentle=['month','poster','child','install'];", "const gentle=['month','poster','child','install','visit'];"]], run: { sections: ['X2', 'D0'], only: ['H8'], docs: ['X2'] }, want: ['X2.H8.boot.locked', 'D0.H8.has-visit'] },
   { id: 'B4', what: 'voids the locks in the validator', edits: [["typeof id==='string' && anchorOf[id] && !locked[id] && out.home.hide.indexOf(id)<0", "typeof id==='string' && anchorOf[id] && out.home.hide.indexOf(id)<0"]], run: { sections: ['X1', 'X5'], only: ['H8'] }, want: ['X1.H8.boot.locked'], wantAny: /^X5-\d\d\.H8\.(boot|live)\.locked$/ },
-  { id: 'B5', what: 'drops the server splice from homeOrder', edits: [["  if(s>=0 && s<order.indexOf('alerts')){ order.splice(s,1); order.splice(order.indexOf('alerts')+1,0,'server'); }\n", ""]], run: { sections: ['X4'], only: ['H11'], docs: ['X4'] }, want: ['X4.H11.boot.alerts-before-server'] },
+  { id: 'B5', what: 'drops the server splice from homeOrder', edits: [["  if(s>=0 && s<order.indexOf('alerts')){ order.splice(s,1); order.splice(order.indexOf('alerts')+1,0,'server'); }\n", ""]], run: { sections: ['X4'], only: ['H11'], docs: ['X4'] }, home: 'both', want: ['X4.H11.boot.alerts-before-server'], wantToday: ['X4.H11.boot.order.feed'] },   // Today: the pills are above the whole feed whatever the order says, so the splice is seen as the card's place among the feed's own
   // From the skeptic's list (S/m/S1c, S6, S13), each a real way past the first version of this gate.
   { id: 'B6', what: 'swaps visit and month in the alerts registry (S1c: they never shared a household)', edits: [["['visit',1],['month',0]", "['month',0],['visit',1]"]], run: { sections: ['D0'], only: ['H13'] }, want: ['D0.H13.l1', 'D0.H13.order.alerts'] },
   { id: 'B7', what: 'deletes the app\'s boot read of the cached config (S6)', edits: [["    const c=localStorage.getItem(CONFIG_KEY);\n    if(c) cubbyApplyConfig(JSON.parse(c), true);\n", "    /* boot read removed */\n"]], run: { sections: ['cache'], only: ['H8', 'H11'] }, want: ['X1.H8.cache.removes-hero', 'X1.H11.cache.removes-hero', 'X4.H8.cache.order.feed', 'X4.H11.cache.order.feed'] },
@@ -1075,6 +1131,21 @@ const APP_MUTANTS = [
   { id: 'B15', what: 'the dose pill gains one nested element, the same number of top-level ones (DOSEGROW)', edits: [["      al.dose += alertPill({edge:'med'", "      al.dose += (p=>p.replace('<div class=\"ap-body\">','<div class=\"ap-body\"><div class=\"ap-t\">Due right now, please</div>'))(alertPill({edge:'med'"], ["              {label:'Not now', act:'dismissMedAlert', args:[m.id,dueArg], kind:'quiet'}]});", "              {label:'Not now', act:'dismissMedAlert', args:[m.id,dueArg], kind:'quiet'}]}));"]], run: { sections: ['D0'], only: ['H2'] }, want: ['D0.H2.l3sub'], settledGreen: ['D0.H2.l3n'] },
   { id: 'B16', what: 'a document that orders the home empties the consent text, a no-document boot does not (the D1 to D5 and cache skipped checks need a mutant that D0 cannot see)', edits: [["  w.consent = consentBanners();", "  w.consent = Object.keys(CFG.home.order).length ? consentBanners().replace(/>[^<]+</g,'><') : consentBanners();"]], run: { sections: ['D0', 'D1', 'D5', 'cache'], only: ['H8'] }, want: ['D1.H8.boot.skipped', 'D1.H8.live.skipped', 'D5.H8.boot.skipped', 'D5.H8.live.skipped', 'X4.H8.cache.skipped'], settledGreen: ['D0.H8.skipped'] },
 ];
+/* Today's own, in app/today.js: the pills' place, the top slot, and the line that says what came in. */
+const TODAY_JS = 'app/today.js';
+const PILLS = "    <!--a:alerts-->\n    ${p.alerts}\n    <!--/a:alerts-->\n";
+const TODAY_MUTANTS = [
+  { id: 'T1', file: TODAY_JS, what: 'the pills drop below the day on Today', edits: [[PILLS + "    ${p.wake}${movedLine(p.firstLine || p.wake)}${p.changed}${p.rhythm}${p.handover}\n    ${bosDay(b, p)}\n", "    ${p.wake}${movedLine(p.firstLine || p.wake)}${p.changed}${p.rhythm}${p.handover}\n    ${bosDay(b, p)}\n" + PILLS]], run: { sections: ['D0'], only: ['H8'] }, want: ['D0.H8.frame'] },
+  { id: 'T2', file: TODAY_JS, what: 'the pills\' place is printed only on a day that has a pill', edits: [[PILLS, "    ${p.alerts?'<!--a:alerts-->'+p.alerts+'<!--/a:alerts-->':''}\n"]], run: { sections: ['D0'], only: ['H1', 'H8'] }, want: ['D0.H1.frame', 'D0.H1.read'], settledGreen: ['D0.H8.frame'] },
+  { id: 'T3', file: TODAY_JS, what: 'the pills are printed with their place unmarked', edits: [[PILLS, "    ${p.alerts}\n"]], run: { sections: ['D0'], only: ['H8'] }, want: ['D0.H8.clean', 'D0.H8.frame', 'D0.H8.has-dose'] },
+  { id: 'T4', file: TODAY_JS, what: 'a card is printed between the quick logs and the pills', edits: [["    ${p.quick}\n" + PILLS, "    ${p.quick}\n    <div class=\"promo\">Try Cubby Pro</div>\n" + PILLS]], run: { sections: ['D0'], only: ['H8'] }, want: ['D0.H8.frame'] },
+  { id: 'T5', file: TODAY_JS, what: 'the top slot drops below the quick logs on Today', edits: [["    ${p.top}\n    ${p.quick}\n", "    ${p.quick}\n    ${p.top}\n"]], run: { sections: ['D0'], only: ['H8'] }, want: ['D0.H8.frame'] },
+  { id: 'T6', what: 'Today is not told what came in while she was away', edits: [["handoff:away,", "handoff:'',"]], run: { sections: ['D0'], only: ['H4'] }, want: ['D0.H4.says-away'] },
+];
+/* Which mutants this run sees red. Today's run: every one of the app's that Today can see, Today's own, the reader's and the
+   harness's. The other run: the ones marked for it, which only the Home from before can see or sees in its own way. */
+const forRun = (list) => list.filter((m) => (TODAY ? m.home !== 'before' : m.home === 'before' || m.home === 'both'));
+const wantOf = (m) => (TODAY && m.wantToday ? m.wantToday : m.want);
 /* Mutants of the harness itself (not the app, not the reader), graded on the real tree. */
 const HARNESS_MUTANTS = [
   { id: 'H1', what: 'drops the pageerror listener, so a page that throws looks clean', on: () => { ERRS_ON = false; }, off: () => { ERRS_ON = true; }, run: { sections: ['errors'], only: [] }, want: ['E.staged-seen'] },
@@ -1110,39 +1181,41 @@ async function suite(browser, base, run, quiet) {
   return RES;
 }
 async function selfTest(browser) {
-  console.log('\nself-test: mutants of the app (each served from its own temp copy of the tree) and of the reader');
+  console.log('\nself-test on ' + ASKED_NAME + ': mutants of the app (each served from its own temp copy of the tree)' + (TODAY ? ' and of the reader' : ''));
   const APP = 'app/index.html';
   const src = fs.readFileSync(path.join(ROOT, APP), 'utf8');
   let caught = 0, bad = 0;
-  const total = APP_MUTANTS.length + READER_MUTANTS.length + HARNESS_MUTANTS.length;
+  const APPS = forRun(APP_MUTANTS.concat(TODAY ? TODAY_MUTANTS : [])), READERS = TODAY ? READER_MUTANTS : [], HARNESS = TODAY ? HARNESS_MUTANTS : [];
+  const total = APPS.length + READERS.length + HARNESS.length;
   { // control: the unmutated temp copy passes everything the mutants are graded on
     const tmp = tempTree(APP, src), port = await pickPort(); const srv = await serveTree(tmp, port);
     try {
       let all = 0, failed = [];
-      for (const m of APP_MUTANTS) { const r = await suite(browser, srv.base, m.run, true); all += r.pass; failed = failed.concat(r.failed.map((f) => m.id + ':' + f)); }
+      for (const m of APPS) { const r = await suite(browser, srv.base, m.run, true); all += r.pass; failed = failed.concat(r.failed.map((f) => m.id + ':' + f)); }
       const okc = failed.length === 0 && all > 0;
       console.log('  ' + (okc ? 'ok  ' : 'FAIL') + ' control: the unmutated temp copy passes ' + all + ' checks' + (okc ? '' : ', failing ' + failed.join(', ')));
       if (!okc) bad++;
     } finally { await srv.stop(); rmTree(tmp); }
   }
-  for (const m of APP_MUTANTS) {
-    let mut = src, applied = true;
-    for (const [from, to] of m.edits) { const next = mut.split(from).join(to); if (next === mut) { applied = false; break; } mut = next; }
-    if (!applied) { bad++; console.log('  FAIL ' + m.id + ': its edit no longer applies to ' + APP + ', so this mutant proves nothing (update APP_MUTANTS)'); continue; }
-    const tmp = tempTree(APP, mut), port = await pickPort(); const srv = await serveTree(tmp, port);
+  for (const m of APPS) {
+    const file = m.file || APP, src0 = file === APP ? src : fs.readFileSync(path.join(ROOT, file), 'utf8'), want = wantOf(m);
+    let mut = src0, applied = true;
+    for (const [from, to] of m.edits) { if (mut.split(from).length !== 2) { applied = false; break; } mut = mut.split(from).join(to); }
+    if (!applied) { bad++; console.log('  FAIL ' + m.id + ': its edit no longer applies exactly once to ' + file + ', so this mutant proves nothing (update the mutants)'); continue; }
+    const tmp = tempTree(file, mut), port = await pickPort(); const srv = await serveTree(tmp, port);
     try {
-      const served = await (await fetch(srv.base + '/' + APP)).text();
-      if (served !== mut || served === src) { bad++; console.log('  FAIL ' + m.id + ': the temp server is not serving the mutant ' + APP); continue; }
+      const served = await (await fetch(srv.base + '/' + file)).text();
+      if (served !== mut || served === src0) { bad++; console.log('  FAIL ' + m.id + ': the temp server is not serving the mutant ' + file); continue; }
       const r = await suite(browser, srv.base, m.run, true);
-      const hit = m.want.filter((id) => r.failed.includes(id));
+      const hit = want.filter((id) => r.failed.includes(id));
       if (m.wantAny) { const x = r.failed.filter((id) => m.wantAny.test(id)); if (x.length) hit.push(x.length + ' more checks of the family (' + x[0] + ' ...)'); else hit.length = 0; }
       const stillGreen = (m.settledGreen || []).filter((id) => r.failed.includes(id));   // a "late" mutant must leave the settled home right
       if (stillGreen.length) { bad++; console.log('  FAIL ' + m.id + ': ' + stillGreen.join(', ') + ' went red too, so this mutant is not the narrow change it says it is'); continue; }
-      if (hit.length === m.want.length + (m.wantAny ? 1 : 0)) { caught++; console.log('  ok   ' + m.id + ' (' + m.what + ') caught by ' + hit.join(', ') + ' (' + r.fail + ' checks red in all)'); }
-      else { bad++; console.log('  FAIL ' + m.id + ' was NOT caught on ' + m.want.join(', ') + ' (red: ' + (r.failed.slice(0, 8).join(', ') || 'nothing') + ')'); }
+      if (hit.length === want.length + (m.wantAny ? 1 : 0)) { caught++; console.log('  ok   ' + m.id + ' (' + m.what + ') caught by ' + hit.join(', ') + ' (' + r.fail + ' checks red in all)'); }
+      else { bad++; console.log('  FAIL ' + m.id + ' was NOT caught on ' + want.join(', ') + ' (red: ' + (r.failed.slice(0, 8).join(', ') || 'nothing') + ')'); }
     } finally { await srv.stop(); rmTree(tmp); }
   }
-  for (const m of READER_MUTANTS) {
+  for (const m of READERS) {
     let src2; try { src2 = mutateReader(m); } catch (e) { bad++; console.log('  FAIL ' + m.id + ': ' + e.message); continue; }
     const saved = NORM; if (m.norm) NORM = m.norm;
     try {
@@ -1152,7 +1225,7 @@ async function selfTest(browser) {
       else { bad++; console.log('  FAIL ' + m.id + ' was NOT caught on ' + m.want.join(', ') + ' (red: ' + (r.failed.join(', ') || 'nothing') + ')'); }
     } finally { NORM = saved; }
   }
-  for (const m of HARNESS_MUTANTS) {
+  for (const m of HARNESS) {
     m.on();
     try {
       const r = await suite(browser, BASE, Object.assign({}, m.run, { readerSrc: READER_SRC }), true);
@@ -1175,7 +1248,7 @@ async function selfTest(browser) {
     else {
       const ALL = ['fixtures', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'X1', 'X2', 'X3', 'X4', 'X5', 'cache', 'errors'];
       const sections = SECTIONS.length ? SECTIONS : ALL;
-      console.log('home-same: ' + BASE + '  sections ' + sections.join(' ') + (ONLY.length ? '  households ' + ONLY.join(',') : '') + '  seed ' + SEED);
+      console.log('home-same on ' + ASKED_NAME + ': ' + BASE + '  sections ' + sections.join(' ') + (ONLY.length ? '  households ' + ONLY.join(',') : '') + '  seed ' + SEED);
       const t0 = Date.now();
       const r = await suite(browser, BASE, { sections, only: ONLY, docs: OPT('--docs').split(',').filter(Boolean) }, false);
       console.log('\n' + r.pass + ' passed, ' + r.fail + ' failed  (' + Math.round((Date.now() - t0) / 1000) + 's)');

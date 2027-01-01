@@ -74,6 +74,8 @@ const PASS_THROUGH = {
   openAppearance: 0, addToHomeScreen: 1, openBabySheet: 0, openPregArchive: 0, openBabyProfile: 0, shareCubby: 0,
   openReminders: 0, openQuickSettings: 0, openMoodNote: 0, openLogBP: 0, openTrash: 0, openDataSheet: 0,
   confirmLogout: 0, requestExport: 0, openImport: 0, openDeleteRequest: 0, openGuardians: 0, openDeleteAccount: 0,
+  // the menu behind the baby's picture (app/today.js)
+  openSettings: 0, openAddEntry: 0,
   // the ask cards (askCard): the coach mark's Got it and the install card's Not now
   dismissCoach: 1, dismissTip: 1,
   // the word about our terms (termsNote): Read them and Close
@@ -106,7 +108,7 @@ const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render'
   'openWeeksTakeBack', 'openConsentReview', 'downloadExport', 'ackDecline', 'termsRead', 'termsClose',
   'openAppearance', 'addToHomeScreen', 'closeSheet', 'goDen', 'openBabySheet', 'openPregArchive', 'openBabyProfile',
   'openPro', 'shareCubby', 'openReminders', 'openQuickSettings', 'openMoodNote', 'openLogBP', 'openTrash',
-  'openDataSheet', 'confirmLogout', 'requestExport', 'openImport', 'openDeleteRequest', 'openGuardians', 'openDeleteAccount',
+  'openDataSheet', 'confirmLogout', 'openSettings', 'openAddEntry', 'requestExport', 'openImport', 'openDeleteRequest', 'openGuardians', 'openDeleteAccount',
   'openGrowVideo', 'shareGrowVideo', 'saveGrowVideo', 'retryGrowVideo',
   'openVisitDone', 'markVisit', 'healthRowGo', 'obLogNappy', 'pickColor', 'promptAct', 'setQuietHours', 'setQuietAllow',
   'setRemind', 'setFeedMode', 'setRemindGap', 'openRemindCustom', 'stepRemindGap', 'addFeedTime', 'removeFeedTime', 'medPickHours',
@@ -672,6 +674,16 @@ const CHECKS = [
         used[lit[2]] = 1;
         if (!own(api.UI_ACTIONS, lit[2])) wrong.push(`line ${lineOf(src, u.index)}: uiAct '${lit[2]}' is not in UI_ACTIONS`);
       } }
+    /* The page's other scripts draw rows with the same components (app/today.js). One of them naming an action the
+       registry lacks is a row that does nothing when it is tapped, so they are read by the same rule. */
+    { const dir = path.join(ROOT, 'app'); let read = 0;
+      fs.readdirSync(dir).filter((f) => f.endsWith('.js')).forEach((f) => {
+        const t = fs.readFileSync(path.join(dir, f), 'utf8');
+        for (const x of t.matchAll(/\b(?:setItem|alertPill|askCard|chipRow|segRow)\(\{\s*act\s*:\s*'(\w+)'|(?<![\w$.])uiAct\('(\w+)'/g)) {
+          const a = x[1] || x[2]; read++; used[a] = 1;
+          if (!own(api.UI_ACTIONS, a)) wrong.push(`app/${f} line ${lineOf(t, x.index)}: act '${a}' is not in UI_ACTIONS`);
+        } });
+      if (!read) wrong.push('the matcher found no act in the other app scripts'); }
     keys.filter((k) => !used[k]).forEach((k) => wrong.push(`UI_ACTIONS.${k} is used by no call`));
     if (!Object.keys(used).length) wrong.push('the matcher found no act at all');
     return wrong.length ? wrong : true;
@@ -764,6 +776,7 @@ function run(src) {
    exactly once is itself a failure: the source moved, and a self-test that mutates nothing proves nothing. */
 const swap = (from, to) => (s) => (s.split(from).length === 2 ? s.replace(from, () => to) : s);
 const MUTATIONS = [
+  ['the picture\'s menu loses its way to Settings', 15, swap('  openSettings:()=>openSettings(),\n', '')],
   ['text printed without escaping', 1, swap("const uiTxt=v=>escapeHtml(String(v==null?'':v));", "const uiTxt=v=>String(v==null?'':v);")],
   ['a uiAct names an action that is not registered', 15, swap("uiAct('obLogNappy',", "uiAct('obLogNappyGone',")],
   ['the button label printed raw', 1, swap('${uiAct(a.act,a.args)}>${uiTxt(a.label)}</button>', '${uiAct(a.act,a.args)}>${a.label}</button>')],

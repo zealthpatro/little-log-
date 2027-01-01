@@ -79,18 +79,33 @@ const seed = (over) => Object.assign({
     ok('and it promises two taps, not a chore', /two taps/i.test(r.txt), r.txt.slice(0, 200));
   }
 
-  console.log('\n2. "last feed" means when the feed ENDED');
-  {
+  /* Both homes answer this. The Home from before says it on the "last feed" card, Today in the answer's row
+     for that feed (app/today.js todayRow). Each is turned in the page after a fresh load, and says which bar
+     it is on before anything is read. */
+  for (const H of [
+    { home: 'Today', off: false, bar: 'Today | Moments | Health' },
+    { home: 'the Home from before', off: true, bar: 'Home | Log | Album | Health' },
+  ]) {
+    console.log('\n2. "last feed" means when the feed ENDED, on ' + H.home);
     // Began 2h ago, ran 55 minutes: she came off the breast 65 minutes ago.
     await load(seed({ events: [{ id: 'f1', type: 'feed', babyId: 'b1', method: 'breast', side: 'right',
       dur: 55 * 60000, time: now - 2 * HOUR }] }));
-    const r = await page.evaluate(() => {
+    const r = await page.evaluate((off) => {
+      if (off) cubbyApplyConfig({ rollout: { homeAnswer: 'off' } }, true);
       go('home');
-      const c = [...document.querySelectorAll('.since-card')].find((x) => /feed/i.test(x.textContent));
-      return { v: (c.querySelector('.v') || {}).textContent, w: (c.querySelector('.w') || {}).textContent };
-    });
+      const bar = [...document.querySelectorAll('.nav .nav-btn')].map((n) => n.innerText.trim()).join(' | ');
+      const text = (el, sel) => { const n = el && el.querySelector(sel); return n ? n.textContent.trim() : null; };
+      if (off) {
+        const c = [...document.querySelectorAll('.since-card')].find((x) => /feed/i.test(x.textContent));
+        return { bar, found: !!c, v: text(c, '.v'), w: text(c, '.w') };
+      }
+      const t = [...document.querySelectorAll('section.td-answer button.td-row')].find((x) => /^Nursed/.test(text(x, '.td-what') || ''));
+      return { bar, found: !!t, v: text(t, '.td-when b'), w: text(t, '.td-when span') };
+    }, H.off);
+    ok('this run is on ' + H.home + ': the bar says ' + H.bar, r.bar === H.bar, r.bar);
+    ok('the last feed is on the screen', r.found === true, r);
     ok('it says about an hour, not two', /1h/.test(r.v || ''), r);
-    ok('and NOT the old 2h answer', !/^2h/.test((r.v || '').trim()), r);
+    ok('and NOT the old 2h answer', !!r.v && !/^2h/.test(r.v), r);
     ok('the clock time is shown too, which the charter names', /\d/.test(r.w || ''), r);
   }
 
