@@ -285,7 +285,12 @@ let SERVED = MINE || '', PAGE = ''; // what the pages get in place of this check
       const said = async () => Object.fromEntries(await Promise.all(H.map(async (c) => [c, ((await read(F.at(c))) || {}).by || {}]))), its = Number(((await read(F.at('journey'))).data || {}).createdAt); let was = await said();
       if (!first) ok(say + 'when it is started', its > 0 && H.every((c) => was[c].of === its && was[c].n > 0), [its, was]);
       for (const [P, id] of [[A, 'a'], [B, 'b'], [A, 'c']]) { await log(P, id); ok('(' + R + ': ' + id + ' is there)', !!(await until(async () => (await has(F, id)).length === HERS.length, 20000)), await has(F, id)); const now = await said(); ok(say + 'entry ' + id, H.every((c) => now[c].of === its && now[c].n > 0 && now[c].n !== was[c].n), [its, was, now]); was = now; await sleep(600); }
-      await A.evaluate((d) => window.LL.matSetShared('health', [d]), F.dan); await saved(A); const h = await read(F.at('health')); ok(say + 'who may see it is changed without', same(h.sharedWith, [F.dan]) && same(h.by, was.health), [h.sharedWith, h.by, was.health]); await bye(A, B);
+      await A.evaluate((d) => window.LL.matSetShared('health', [d]), F.dan); await saved(A); const h = await read(F.at('health')); ok(say + 'who may see it is changed without', same(h.sharedWith, [F.dan]) && same(h.by, was.health), [h.sharedWith, h.by, was.health]);
+      if (!first) { // what a start itself sends, before anything else goes out
+        await A.evaluate(() => { const P = window.firebase.firestore.DocumentReference.prototype, set = P.set; window.__sets = {}; P.set = function (d) { window.__sets[this.path.split('/').pop() === state.pregnancy.ownerUid ? 'journey' : this.path.split('/').pop()] = (d.by || {}).of; return set.apply(this, arguments); }; endPregnancy(false); });
+        ok('(BY: it is closed)', !!(await until(async () => !(await read(F.at('journey'))), 20000))); await start(F, A); const sent = await A.evaluate(() => [Number(state.pregnancy.createdAt), window.__sets]); ok(say + 'the next one, in every part that a start makes', sent[0] > its && HERS.every((c) => sent[1][c] === sent[0]), sent);
+      }
+      await bye(A, B);
     }
     if (want('LIST')) {
       const say = 'LIST he ticks her checklist as she adds to it, both without a signal: '; console.log('\nLIST. ' + say); const F = await family('LIST'); await bare(F); const j = await read(F.at('journey')); delete j.updatedAt; j.sharedWith = [F.dan]; j.data.precon = [{ id: 'one', text: 'Folic acid', done: false }]; await write(F.at('journey'), j);
