@@ -5,9 +5,8 @@
  *   node tools/reminder_watch.js --issue       the same, and keep one GitHub issue in step (reminder-watch.yml)
  *   node tools/reminder_watch.js --self-test   offline: every verdict, and the issue work against a stand-in gh
  *
- * WHY. /api/health has said since July 2026 whether the reminder job is healthy, and nobody asked it: the job
- * once failed on every run for weeks. A server cannot report its own silence, so this runs on GitHub. The mail GitHub
- * sends the owner about an assigned issue is the alarm.
+ * WHY. /api/health says whether the reminder job is healthy, and a server cannot report its own silence, so this
+ * runs on GitHub. The mail GitHub sends the owner about an assigned issue is the alarm.
  *
  * QUIET ON PURPOSE. The job runs every 15 minutes, and one bad run mends itself on the next. So a bad answer is asked
  * again 16 minutes later, past the next run. While the issue is open nothing more is said and the run is green; it

@@ -241,7 +241,7 @@ asks once a day too and shows a Mac notification.
 2. No usable answer: the site or the Worker is down. Go to "If the app crashes after a release".
 3. No run in the last hour, or none on record: Cloudflare dashboard -> the Worker -> Triggers, and its cron log.
 4. The last run had an error or delivered nothing: `npx wrangler tail`, wait for the next quarter hour, and read the
-   `push_run` line. docs/postmortems/2026-07-21-push-cron-silent-403.md is the time this happened for weeks.
+   `push_run` line. See also docs/postmortems/2026-07-21-push-cron-silent-403.md.
 
 ## Scaling to 10k (FOUNDER actions — needed before a few hundred active users)
 1. **Firestore Spark → Blaze.** Spark caps at ~50k reads + 20k writes **per day**; the app's real-time
