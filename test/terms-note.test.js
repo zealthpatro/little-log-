@@ -17,10 +17,16 @@
  *   E  it waits: quiet hours, a dose that is due, a request that needs an answer
  *   F  Read them opens /terms/ the way our other pages open (in the iPhone app: its own browser, marked in=app)
  *
- *   node test/terms-note.test.js <base url of this tree's server> [--self-test] [--shots=<dir>] [--home-before]
+ *   node test/terms-note.test.js <base url of this tree's server> [--self-test] [--shots=<dir>] [--home-before] [--on=2027-03-15]
  * Both homes draw it, so it runs twice in tools/gates.js: on Today, as the code has it, and with --home-before on the
  * Home from before (test/helpers/home-before.js). Row P reads what she came for on the home it was sent to.
  * --self-test breaks a copy of the page one way at a time: each must turn its own row red. Fictional family (Bo).
+ *
+ * The phones show the machine's own day; --on=<yyyy-mm-dd> gives them another. Bo's age is counted in months, as the
+ * app counts it (born()): until 1 Jan 2027 he was 60 days old, and 60 days is two months to the day whenever February
+ * is one of the two. From 28 Feb to 29 Apr 2027 his two-month card would have held the place the note waits for, and
+ * this file would have been red for 61 days with nothing wrong in the app. tools/gates.js runs it once more with the
+ * clock on 15 March 2027 (terms-note-march), and --self-test counts him in days again on that day: row A must go red.
  */
 'use strict';
 const fs = require('fs');
@@ -32,6 +38,8 @@ const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 const ARGS = process.argv.slice(2);
 const BASE = (ARGS.find((a) => /^http/.test(a)) || 'http://localhost:8080').replace(/\/$/, '');
 const SHOTS = (ARGS.find((a) => a.startsWith('--shots=')) || '').slice(8);
+const ON = (ARGS.find((a) => a.startsWith('--on=')) || '').slice(5);
+if (ON && !/^\d{4}-\d\d-\d\d$/.test(ON)) { console.error('--on wants a day as yyyy-mm-dd, got ' + ON); process.exit(2); }
 const ROOT = path.join(__dirname, '..'), DAY = 86400000, H = 3600000;
 const PAGE = fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8');
 const TERMS = fs.readFileSync(path.join(ROOT, 'terms', 'index.html'), 'utf8');
@@ -47,8 +55,19 @@ const EDITION = (/const TERMS_EDITION='(\d{4}-\d\d-\d\d)'/.exec(PAGE) || [])[1] 
 const LINE = Date.parse(EDITION || '2026-12-27') + DAY, BEFORE = new Date(LINE - 1000).toUTCString(), AFTER = new Date(LINE).toUTCString();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function seed(now, stage) {
-  const baby = { id: 'b1', name: 'Bo', birth: now - 60 * DAY, sex: 'M', routines: [], allergies: [], country: 'us' };
+/* The day the phones show, at local midnight: the one asked for, or the machine's own. */
+const dayOf = (on) => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(on || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(); };
+/* When Bo was born. One month and twenty days before now, by the calendar (where that month has no such date, its
+   last day): he is one month and 20 to 23 days old on every day of every year, so his month card, which waits 14 days
+   from each month he turns (app/index.html monthiversary), is never due. days: a count of days instead, as it was. */
+function born(now, days) {
+  if (days) return now - days * DAY;
+  const t = new Date(now - 20 * DAY), last = new Date(t.getFullYear(), t.getMonth(), 0).getDate();
+  return new Date(t.getFullYear(), t.getMonth() - 1, Math.min(t.getDate(), last), t.getHours(), t.getMinutes()).getTime();
+}
+
+function seed(now, stage, days) {
+  const baby = { id: 'b1', name: 'Bo', birth: born(now, days), sex: 'M', routines: [], allergies: [], country: 'us' };
   const s = { babies: [baby], activeBabyId: 'b1', events: [{ id: 'f1', type: 'feed', babyId: 'b1', time: now - H, authorId: 'local', method: 'bottle', amount: 90, unit: 'ml' }],
     settings: { unit: 'ml', wUnit: 'kg', hUnit: 'cm', tempUnit: 'C', country: 'us' }, meds: [], timers: {}, milestones: [], photos: [], vaccines: {}, illnesses: [], notes: [], pregnancy: null };
   if (stage === 'loss' || stage === 'pregnancy' || stage === 'trying') { s.babies = []; s.activeBabyId = null; s.events = []; }
@@ -58,8 +77,10 @@ function seed(now, stage) {
   return s;
 }
 
-/* only: the one letter whose rows run (a broken copy runs just the rows it should turn red). */
-async function run(browser, page, say, only) {
+/* only: the one letter whose rows run (a broken copy runs just the rows it should turn red).
+   when: { on, days } for a run on another day or with Bo counted in days (the broken seed of --self-test). */
+async function run(browser, page, say, only, when) {
+  const W = Object.assign({ on: ON, days: 0 }, when);
   const errs = [];
   const res = []; const ok = (n, c, x) => { res.push([n, !!c]); if (say) console.log((c ? '  ok   ' : '  FAIL ') + n + (c || x === undefined ? '' : '  ' + JSON.stringify(x).slice(0, 400))); };
   /* One phone: o.stage, o.made (sign-up date), o.answer (what the server says of termsSeen, null: nothing yet),
@@ -73,7 +94,7 @@ async function run(browser, page, say, only) {
     }
     await p.setViewport({ width: o.width || 390, height: 844, deviceScaleFactor: SHOTS ? 2 : 1, isMobile: true, hasTouch: true });
     await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: o.dark ? 'dark' : 'light' }]);
-    const d = new Date(); d.setHours(o.hour === undefined ? 11 : o.hour, 10, 0, 0);
+    const d = dayOf(W.on); d.setHours(o.hour === undefined ? 11 : o.hour, 10, 0, 0);
     await p.evaluateOnNewDocument((shift, ios) => {
       const R = Date; function D(...a) { return a.length === 0 ? new R(R.now() + shift) : new R(...a); }
       D.prototype = R.prototype; D.now = () => R.now() + shift; D.parse = R.parse; D.UTC = R.UTC; window.Date = D;
@@ -89,7 +110,7 @@ async function run(browser, page, say, only) {
       // every card that ranks above it on Home has been answered (test/home-one-card.test.js, clear)
       localStorage.setItem('cubby-seen-local', JSON.stringify({ home: 1, tip_install: 1, tip_getstarted: 1, tip_logguide: 1, tip_poster_b1: 1 }));
       localStorage.setItem('cubby-teach:local', JSON.stringify({ seen: Object.fromEntries(Object.keys(window.CubbyTeachData.rows).map((id) => [id, 1])) }));
-    }, seed(d.getTime(), o.stage || 'baby'));
+    }, seed(d.getTime(), o.stage || 'baby', W.days));
     p.start = async (answer) => {
       await p.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
       await p.waitForFunction(() => typeof state !== 'undefined' && !document.getElementById('llAuthOv') && document.getElementById('app').innerText.length > 40, { timeout: 30000 });
@@ -131,6 +152,8 @@ async function run(browser, page, say, only) {
     ...['baby', 'pregnancy', 'trying'].map((stage) => ['A', async () => {
       const p = await phone({ stage }); const s = await p.see();
       if (stage === 'baby') ok('(A the home it was sent to grade is up: ' + ASKED_NAME + ')', await homeIsAsAsked(p) && !!(await p.$(BEFORE_ASKED ? '#scroll .since-row' : '#scroll .home-answer')));
+      if (stage === 'baby') { const age = await p.evaluate(() => { const b = activeBaby(), t = Date.now(), m = window.CubbySince.monthsOld(b.birth, t); return { day: new Date(t).toDateString(), months: m, days: Math.floor((t - window.CubbySince.monthMark(b.birth, m)) / 86400000), card: monthiversary() }; });
+        ok('(A no month card of Bo\'s is due on the day the phones show)', age.card === null, age); }
       ok('A ' + stage + ': said once, in the same words', s.n === 1 && s.text === WORDS, s); await p.done();
     }]),
     ...[[320, false], [320, true], [390, false], [390, true]].flatMap(([width, dark]) => ['baby', 'pregnancy'].map((stage) => ['W', async () => {
@@ -219,7 +242,7 @@ const MUTANTS = [
 
 (async () => {
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox'], downloadBehavior: downloadBehavior(), protocolTimeout: 120000 });
-  console.log("\nthe word about our terms, once for each person who was here before\n");
+  console.log("\nthe word about our terms, once for each person who was here before" + (ON ? ' (the phones show ' + dayOf(ON).toDateString() + ')' : '') + "\n");
   const base = await run(browser, null, true);
   let pass = base.filter((r) => r[1]).length, fail = base.length - pass;
   if (ARGS.includes('--self-test')) {
@@ -229,6 +252,11 @@ const MUTANTS = [
       if (was) pass++; else fail++;
       console.log((was ? '  ok   ' : '  FAIL ') + n + ': row Y red  ' + JSON.stringify(c));
     }
+    /* A broken seed, not a broken page: Bo counted in days again, on a day inside the weeks that would have gone red. */
+    { const red = (await run(browser, null, false, 'A', { on: '2027-03-15', days: 60 })).filter((r) => !r[1]).map((r) => r[0]);
+      const good = red.some((r) => /^A baby/.test(r)) && red.some((r) => /^\(A no month card/.test(r)) && !red.some((r) => r.startsWith('(a row'));
+      if (good) pass++; else fail++;
+      console.log((good ? '  ok   ' : '  FAIL ') + 'Bo counted as 60 days old, on 15 March 2027: red at ' + JSON.stringify(red).slice(0, 220)); }
     for (const [n, a, b, want] of MUTANTS) {
       if (PAGE.split(a).length !== 2) { fail++; console.log('  FAIL ' + n + ': the line to break is not there once'); continue; }
       const red = (await run(browser, PAGE.replace(a, () => b), false, want.source[1])).filter((r) => !r[1]).map((r) => r[0]);
