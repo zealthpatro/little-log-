@@ -19,7 +19,8 @@ const fs = require('fs');
 const zlib = require('zlib');
 
 const PLAIN_AT = 0.995; /* this share of the middle within TOL of the commonest colour = plain */
-const SAME_AT = 0.99; /* this share of the middle within TOL of the other picture = the same picture */
+const SAME_AT = 0.9;  /* overlap of what two pictures draw, at least this = the same picture */
+const DRAWN = 40;     /* a pixel this far (per channel) from the picture's background counts as drawn */
 const TOL = 8;          /* per channel, of 255 */
 const TOP = 0.12, BOTTOM = 0.88; /* the band judged: clear of the status bar and the home bar */
 
@@ -90,20 +91,39 @@ function analyze(buf) {
   return { share, plain: share >= PLAIN_AT, colour: ref };
 }
 
-/* Are the middles of two pictures the same? (status bar and home bar left out, as above) */
+/* Is the later picture still the launch picture? The launch picture can come back a little paler (a veil over the
+   same bear), so colours are not compared: each picture's commonest colour is its background, everything that
+   stands clear of it is "drawn", and the two pictures are the same when they drew the same shape (overlap of the
+   drawn pixels, IoU, at least SAME_AT). Status bar and home bar are left out, as above. */
+function drawnMask(img) {
+  const { w, h, bpp, rows } = img;
+  const y0 = Math.floor(h * TOP), y1 = Math.floor(h * BOTTOM), step = 3;
+  const hist = new Map();
+  for (let y = y0; y < y1; y += step) for (let x = 0; x < w; x += step) {
+    const r = rows[y], k = (r[x * bpp] >> 3) << 10 | (r[x * bpp + 1] >> 3) << 5 | (r[x * bpp + 2] >> 3);
+    hist.set(k, (hist.get(k) || 0) + 1);
+  }
+  let best = -1, bn = 0;
+  for (const [k, n] of hist) if (n > bn) { best = k; bn = n; }
+  let ref = [0, 0, 0];
+  outer: for (let y = y0; y < y1; y += step) for (let x = 0; x < w; x += step) {
+    const r = rows[y], k = (r[x * bpp] >> 3) << 10 | (r[x * bpp + 1] >> 3) << 5 | (r[x * bpp + 2] >> 3);
+    if (k === best) { ref = [r[x * bpp], r[x * bpp + 1], r[x * bpp + 2]]; break outer; }
+  }
+  const mask = [];
+  for (let y = y0; y < y1; y += step) for (let x = 0; x < w; x += step) {
+    const r = rows[y];
+    mask.push(Math.max(Math.abs(r[x * bpp] - ref[0]), Math.abs(r[x * bpp + 1] - ref[1]), Math.abs(r[x * bpp + 2] - ref[2])) > DRAWN ? 1 : 0);
+  }
+  return mask;
+}
 function same(bufA, bufB) {
   const a = decode(bufA), b = decode(bufB);
   if (a.w !== b.w || a.h !== b.h) return { same: false, share: 0 };
-  const y0 = Math.floor(a.h * TOP), y1 = Math.floor(a.h * BOTTOM), step = 3;
-  let near = 0, all = 0;
-  for (let y = y0; y < y1; y += step) {
-    const ra = a.rows[y], rb = b.rows[y];
-    for (let x = 0; x < a.w; x += step) {
-      all++;
-      if (Math.abs(ra[x * a.bpp] - rb[x * b.bpp]) <= TOL && Math.abs(ra[x * a.bpp + 1] - rb[x * b.bpp + 1]) <= TOL && Math.abs(ra[x * a.bpp + 2] - rb[x * b.bpp + 2]) <= TOL) near++;
-    }
-  }
-  const share = near / all;
+  const ma = drawnMask(a), mb = drawnMask(b);
+  let both = 0, either = 0;
+  for (let i = 0; i < ma.length; i++) { if (ma[i] && mb[i]) both++; if (ma[i] || mb[i]) either++; }
+  const share = either === 0 ? 1 : both / either;
   return { same: share >= SAME_AT, share };
 }
 
@@ -163,6 +183,8 @@ function selfTest() {
   /* same(): the launch picture against a later one. The clock in the status bar may differ. */
   const bearOnly = (clock) => png(W, H, (x, y) => (y < 60 && x > 20 && x < 90 ? clock : (x - 150) ** 2 + (y - 325) ** 2 < 60 * 60 ? [170, 90, 40] : cream));
   ok('the same launch picture, with another clock, is the same', same(bearOnly([0, 0, 0]), bearOnly([90, 90, 90])).same);
+  const veiled = png(W, H, (x, y) => (y < 60 && x > 20 && x < 90 ? [0, 0, 0] : (x - 150) ** 2 + (y - 325) ** 2 < 60 * 60 ? [190, 120, 70] : [246, 242, 233]));
+  ok('the launch picture a little paler and with another cream is still the same', same(bearOnly([0, 0, 0]), veiled).same);
   ok('the launch picture against a page is not the same', !same(bearOnly([0, 0, 0]), page).same);
   ok('the launch picture against a blank screen is not the same', !same(bearOnly([0, 0, 0]), blank).same);
   const twoFiles = (x, y) => { const d = require('os').tmpdir(), f1 = require('path').join(d, 'sp-a-' + process.pid + '.png'), f2 = require('path').join(d, 'sp-b-' + process.pid + '.png'); fs.writeFileSync(f1, x); fs.writeFileSync(f2, y); const r2 = require('child_process').spawnSync(process.execPath, [__filename, '--same', f1, f2], { encoding: 'utf8' }); fs.unlinkSync(f1); fs.unlinkSync(f2); return r2; };
