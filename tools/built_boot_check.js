@@ -194,15 +194,17 @@ async function main(a) {
     const opens = await run(pw, engine, s, b, { shots }); opens.forEach((o) => console.log(line(o)));
     const why = judge(opens); why.forEach((w) => console.log('    - ' + w)); bad += why.length;
     console.log('\nthe same check on builds broken on purpose\n');
-    for (const [name, edit, re, csp] of BROKEN) {
+    /* Side by side, each on an address of its own: most of their time is waiting for a sign-in that must not come. */
+    await Promise.all(BROKEN.map(async ([name, edit, re, csp], i) => {
       const before = csp ? policyOf(b.new) : fs.readFileSync(path.join(b.new, 'app', 'index.html'), 'utf8');
-      if ((csp || edit)(before) === before) { bad++; console.log('  FAIL ' + name + ': the plant does not apply'); continue; }
-      const got = await run(pw, engine, s, b, { edit, csp, shots: shots && path.join(shots, 'broken') });
+      if ((csp || edit)(before) === before) { bad++; console.log('  FAIL ' + name + ': the plant does not apply'); return; }
+      const own = await site(); let got;
+      try { got = await run(pw, engine, own, b, { edit, csp, shots: shots && path.join(shots, 'broken-' + (i + 1)) }); } finally { own.close(); }
       const w = judge(got), last = ['fresh', 'update'].filter((h) => !w.some((x) => x.startsWith(engine + ' ' + h + ', second open') && re.test(x)));
       const clean = judge(got.filter((o) => /the old version/.test(o.at)));   // the companion: the page before it was well
       if (last.length || clean.length) bad++;
       console.log('  ' + (last.length || clean.length ? 'FAIL ' : 'ok   ') + name + ' is red, fresh and after an update' + (last.length ? ': NOT red in ' + last.join(', ') + ' ' + JSON.stringify(w).slice(0, 500) : '') + (clean.length ? ': the old version was red too ' + clean.join('; ') : ''));
-    }
+    }));
   } finally { if (s) s.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
   console.log('\nBUILT-BOOT: ' + (bad ? 'FAIL' : 'PASS'));
   return bad ? 1 : 0;
