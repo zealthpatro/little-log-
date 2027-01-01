@@ -64,8 +64,9 @@ const val = (v) => v === null ? { nullValue: null } : typeof v === 'string' ? { 
   : Array.isArray(v) ? { arrayValue: { values: v.map(val) } } : { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, val(x)])) } };
 const write = async (p, o) => { const r = await fetch(DOCS + p, { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: val(o).mapValue.fields }) }); if (!r.ok) throw new Error('admin write ' + r.status + ' ' + p); };
 // What the operator's tool does to production, done here to the emulator: the whole document, or none.
-const turn = async (to) => { const r = to ? await fetch(DOCS + 'config/app', { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: val({ rollout: { homeAnswer: to } }).mapValue.fields }) })
-  : await fetch(DOCS + 'config/app', { method: 'DELETE', headers: ADMIN }); if (!r.ok) throw new Error('admin config ' + r.status); };
+let switched = null;   // the last turn of the switch: what it was turned to, when the write was sent (t0) and when the database had it (t1)
+const turn = async (to) => { const t0 = Date.now(); const r = to ? await fetch(DOCS + 'config/app', { method: 'PATCH', headers: ADMIN, body: JSON.stringify({ fields: val({ rollout: { homeAnswer: to } }).mapValue.fields }) })
+  : await fetch(DOCS + 'config/app', { method: 'DELETE', headers: ADMIN }); if (!r.ok) throw new Error('admin config ' + r.status); switched = { to: to || null, t0, t1: Date.now() }; };
 const setRules = async (content) => { const r = await fetch(`http://localhost:${FS_PORT}/emulator/v1/projects/${PAGE_PROJECT}:securityRules`, { method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules', content }] } }) }); if (!r.ok) throw new Error('rules ' + r.status); };
 const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
 
@@ -89,6 +90,15 @@ const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
       ctx = ctx || await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
       const P = await ctx.newPage(); P.__down = !!down; P.__errs = []; P.__refused = 0;
       P.on('pageerror', (e) => P.__errs.push(String(e.message).slice(0, 200)));
+      /* What went between this phone and the database, and when: each request, and each piece of an answer as it
+         arrives (a listener's news is one more piece of a long answer). Kept for the lines under rows A and B. */
+      P.__net = []; P.__what = {};
+      const cdp = await P.createCDPSession(); await cdp.send('Network.enable');
+      const kind = (u) => { const q = (k) => (u.match(new RegExp('[?&]' + k + '=([^&]*)')) || [])[1];
+        return (/\/Listen\/channel/.test(u) ? 'listen' : /\/Write\/channel/.test(u) ? 'write' : 'other') + (q('RID') ? (q('RID') === 'rpc' ? ' down' : ' up') + (q('CI') ? ' CI=' + q('CI') : '') : ''); };
+      cdp.on('Network.requestWillBeSent', (e) => { if (e.request.url.indexOf(':' + FS_PORT + '/') < 0) return; P.__what[e.requestId] = kind(e.request.url); P.__net.push({ t: Date.now(), ev: 'sent', id: e.requestId, what: P.__what[e.requestId] }); });
+      for (const [name, ev] of [['Network.responseReceived', 'answered'], ['Network.dataReceived', 'piece'], ['Network.loadingFinished', 'ended'], ['Network.loadingFailed', 'failed']])
+        cdp.on(name, (e) => { if (P.__what[e.requestId]) P.__net.push({ t: Date.now(), ev, id: e.requestId, what: P.__what[e.requestId], why: e.errorText }); });
       await P.setRequestInterception(true);
       await P.setBypassServiceWorker(true);   // a second open would be answered from the app's cache, not with the copy a row hands it
       P.on('request', (rq) => {
@@ -103,6 +113,24 @@ const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
       await P.evaluateOnNewDocument((down) => { window.__netDown = down; const d = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
         Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get() { return window.__netDown ? false : d.get.call(this); } });
         document.addEventListener('readystatechange', () => { if (document.readyState === 'interactive' && window.__atParse === undefined) window.__atParse = typeof rolloutOn === 'function' ? rolloutOn('homeAnswer') : 'none'; });
+        /* __cfg: when this phone's own listener on config/app asked, what it was told and when, and whether it was
+           refused. __bar: when its bar changed. The listener is wrapped as the database's code arrives (a script's
+           load event comes before the next deferred script runs), so the app's own code cannot listen first. */
+        window.__cfg = []; window.__bar = [];
+        document.addEventListener('load', (e) => {
+          const el = e.target; if (!el || el.tagName !== 'SCRIPT' || !/firebase-firestore-compat/.test(el.src || '')) return;
+          const C = window.firebase && firebase.firestore && firebase.firestore.DocumentReference, real = C && C.prototype && C.prototype.onSnapshot;
+          if (typeof real !== 'function') { window.__cfg.push({ t: Date.now(), k: 'not wrapped' }); return; }
+          C.prototype.onSnapshot = function (...a) {
+            if (this.path !== 'config/app') return real.apply(this, a);
+            window.__cfg.push({ t: Date.now(), k: 'asked' });
+            const wrap = (f, k) => typeof f !== 'function' ? f : function (x) {
+              window.__cfg.push(k === 'told' ? { t: Date.now(), k, to: x.exists ? ((x.data().rollout || {}).homeAnswer || 'other') : null, own: !!(x.metadata && x.metadata.fromCache) } : { t: Date.now(), k, code: String(x && x.code) });
+              return f.apply(this, arguments); };
+            return real.call(this, wrap(a[0], 'told'), wrap(a[1], 'refused'));
+          };
+        }, true);
+        let bar = null; setInterval(() => { const b = [...document.querySelectorAll('.nav-btn')].map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim()).join(' | '); if (b !== bar) { bar = b; window.__bar.push({ t: Date.now(), bar: b }); } }, 50);
       }, !!down);
       await P.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
       // cfgcache=1: this boot reads the answer the phone kept, as every real boot does (a gate boot leaves it unread otherwise).
@@ -116,6 +144,35 @@ const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
     const looks = (P) => P.evaluate(() => ({ bar: [...document.querySelectorAll('.nav-btn')].map((e) => e.innerText.trim()).join(' | '), gear: !!document.querySelector('.topbar [aria-label="settings"]'),
       today: !!document.querySelector('.home-answer'), on: typeof rolloutOn === 'function' ? rolloutOn('homeAnswer') : null, kept: localStorage.getItem('cubby-config-v1'), same: window.__same || 0 }));
     const shows = (P, bar, ms) => until(async () => (await looks(P)).bar === bar, ms);
+    /* Where the last turn of the switch was, and when, in ms after its write was sent: in the database, on the wire to
+       this phone (the first piece on its listen channel after the write), at the phone's own listener, on its bar.
+       "not yet" is a thing that has not happened. */
+    const trail = async (P) => {
+      const s = switched, x = await P.evaluate(() => ({ cfg: window.__cfg || [], bar: window.__bar || [] })).catch(() => ({ cfg: [], bar: [] }));
+      const at = (e) => e ? (e.t >= s.t0 ? '+' : '') + (e.t - s.t0) + ' ms' : 'not yet';
+      const wire = P.__net.find((e) => e.ev === 'piece' && /^listen/.test(e.what) && e.t >= s.t0);
+      const told = x.cfg.find((e) => e.k === 'told' && e.t >= s.t0 && e.to === s.to), bar = x.bar.find((e) => e.t >= s.t0);
+      return { x, line: `(ms after the write was sent) the database had it +${s.t1 - s.t0}; on the wire to her phone ${at(wire)}; at her phone's listener ${at(told)}; on her bar ${at(bar)}`
+        + `. Her listener had asked ${at(x.cfg.find((e) => e.k === 'asked'))} and was first told ${at(x.cfg.find((e) => e.k === 'told'))}` };
+    };
+    /* An open phone that did not turn in its time. Says where the switch stopped, asks the database again past the
+       listener, then waits 70 s more to see whether it comes by itself, and when: a red row here is read, not run again. */
+    const why = async (P, bar) => {
+      const s = switched, rel = (t) => (t >= s.t0 ? '+' : '') + (t - s.t0), t = await trail(P);
+      console.log('       where it stopped (ms after the write was sent):');
+      console.log('         her listener on config/app: ' + (t.x.cfg.map((e) => rel(e.t) + ' ' + e.k + (e.k === 'told' ? ' ' + JSON.stringify(e.to) + (e.own ? ' from the phone\'s own copy' : '') : e.code ? ' ' + e.code : '')).join(', ') || 'never asked'));
+      const reqs = {}; P.__net.filter((e) => /^listen/.test(e.what)).forEach((e) => { (reqs[e.id] || (reqs[e.id] = { what: e.what, ev: [] })).ev.push(e); });
+      Object.values(reqs).slice(-8).forEach((r) => { const d = r.ev.filter((e) => e.ev === 'piece');
+        console.log('         ' + r.what + ': ' + r.ev.filter((e) => e.ev !== 'piece').map((e) => e.ev + ' ' + rel(e.t) + (e.why ? ' ' + e.why : '')).join(', ') + '; ' + d.length + ' pieces' + (d.length ? ', the last ' + rel(d[d.length - 1].t) : '')); });
+      // Asked of the database by her phone's sign-in, past the listener and past the database's client: is the answer there for her?
+      const rest = await P.evaluate((url) => { const t0 = Date.now(); return window.LL.auth.currentUser.getIdToken().then((tok) => fetch(url, { headers: { authorization: 'Bearer ' + tok } }))
+        .then((r) => r.json().then((j) => ({ status: r.status, to: (((((j.fields || {}).rollout || {}).mapValue || {}).fields || {}).homeAnswer || {}).stringValue || null, ms: Date.now() - t0 })), (e) => ({ failed: String(e && e.message).slice(0, 80), ms: Date.now() - t0 })); }, DOCS + 'config/app').catch((e) => ({ threw: String(e && e.message).slice(0, 120) }));
+      const hers = await P.evaluate(() => ({ online: navigator.onLine, seen: document.visibilityState, kept: window.LL.fsPersist })).catch(() => null);
+      console.log('         asked of the database by her own sign-in, past the listener: ' + JSON.stringify(rest) + '; her page: ' + JSON.stringify(hers));
+      const late = await shows(P, bar, 70000), t2 = await trail(P);
+      console.log('         70 s more: ' + (late ? 'it came by itself. ' : 'it did not come. ') + t2.line);
+      if (!late) console.log('         and asked through the database\'s client: ' + JSON.stringify(await ask(P, 'read').catch((e) => String(e && e.message).slice(0, 80))));
+    };
     // Asked of the database by the app's own client, so the answer is the rules'. A refusal comes back by its code.
     const ask = (P, what) => P.evaluate((what) => { const c = window.LL.db.collection('config');
       const p = what === 'read' ? c.doc('app').get({ source: 'server' }).then(() => 'read') : what === 'write' ? c.doc('app').set({ rollout: { homeAnswer: 'all' } }).then(() => 'written') : c.get({ source: 'server' }).then(() => 'listed');
@@ -152,6 +209,7 @@ const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
     let a = (await shows(P, OLD, 20000)) && await looks(P) || await looks(P);
     ok('A the switch is turned: her open phone draws the bar from before, with the gear and without Today, and was not opened again', a.bar === OLD && a.gear && !a.today && a.same === 1, a);
     ok('A and it keeps the answer for its next open', /"homeAnswer":"off"/.test(a.kept || ''), a.kept);
+    if (!inCopy) { console.log('       ' + (await trail(P)).line); if (a.bar !== OLD) await why(P, OLD); }
 
     console.log('\nC  no connection, then connected again');
     /* The database's own offline state, as it is in when the connection is lost: blocked requests alone would leave the
@@ -167,6 +225,7 @@ const NEW = 'Today | Moments | Health', OLD = 'Home | Log | Album | Health';
     console.log('\nB  opened again with the database out of reach');
     await turn('off');
     ok('(B the switch is turned once more, and her phone has the answer)', !!(await shows(P, OLD, 20000)) && /"homeAnswer":"off"/.test((await looks(P)).kept || ''), await looks(P));
+    if (!inCopy) { console.log('       ' + (await trail(P)).line); if ((await looks(P)).bar !== OLD) await why(P, OLD); }
     await sleep(1500); // what it kept is on the phone's disk
     await P.close();
     P = await page(ctx, true);
