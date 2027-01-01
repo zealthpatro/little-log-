@@ -2864,7 +2864,7 @@
     });
     // `merge`, and never `mergeFields`: a field named there is emptied before an entry is added to it.
     step.set(hhRef.collection('mhealth').doc(uidNow).collection('cat').doc(cat), doc, { merge: true });
-    step.update(hhRef.collection('pregnancy').doc(uidNow), { updatedAt: at });
+    step.update(hhRef.collection('pregnancy').doc(uidNow), more.by ? { updatedAt: at, by: more.by } : { updatedAt: at });
     return step.commit();
   }
   function pathOf(ks) { return new (Function.prototype.bind.apply(firebase.firestore.FieldPath, [null].concat(ks)))(); }
@@ -2872,6 +2872,9 @@
     var args = []; out.forEach(function (o) { args.push(pathOf(o[0]), o[1]); });
     return ref.update.apply(ref, args.concat('updatedAt', window.LL.serverTimestamp(), by ? ['by', by] : []));
   }
+  /* Which pregnancy a save is for (`of`: when it was started), and something new each time (`n`): in the rules, a field that a
+     save leaves out looks just like one it says again. */
+  function saysFor(p) { return { of: Number(p.createdAt) || 0, n: Math.random() }; }
   // The owner writes her changed category docs: the data alone (see hers). No-op for non-owners. True: the server has it all.
   async function syncMaternal(uidNow) {
     var p = state.pregnancy;
@@ -2879,9 +2882,7 @@
     matListsFor(p);
     if (!matLoaded || matOwner !== uidNow) return; // her own read has not been answered by the server: see matLoaded
     var base = hhRef.collection('mhealth').doc(uidNow).collection('cat');
-    /* Which pregnancy this save is for (`of`: when it was started), and something new each time (`n`): in the rules, a field
-       that a save leaves out looks just like one it says again. */
-    var writes = [], by = { of: Number(p.createdAt) || 0, n: Math.random() };
+    var writes = [], by = saysFor(p);
     Object.keys(MAT_CATS).forEach(function (cat) {
       var data = matHere(cat, p), shared = matListOf(p, cat), start = owes(p, cat), had = knownMat[cat] !== undefined;
       var was = had ? knownMat[cat] : {}, out = toSend(was, data, !had || matSeen[cat].p === p);
@@ -3306,8 +3307,8 @@
     pregSeen = { p: p, sig: seenSig(knownPregJourney, shared) };
     try {
       var ref = hhRef.collection('pregnancy').doc(uidNow);
-      if (start) await madeWhole('journey', ref.set({ ownerUid: uidNow, data: data, sharedWith: shared, updatedAt: window.LL.serverTimestamp() }));
-      else await sendTo(ref, out).catch(function (e) { if (pregSeen && pregSeen.p === p) owedAgain(knownPregJourney, was, out); throw e; });
+      if (start) await madeWhole('journey', ref.set({ ownerUid: uidNow, data: data, sharedWith: shared, by: saysFor(p), updatedAt: window.LL.serverTimestamp() }));
+      else await sendTo(ref, out, saysFor(p)).catch(function (e) { if (pregSeen && pregSeen.p === p) owedAgain(knownPregJourney, was, out); throw e; });
       return true;
     } catch (e) { console.warn('pregnancy journey push', e); return false; }
   }

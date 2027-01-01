@@ -134,7 +134,7 @@ const OWN = [
   ['her tap sends the whole list this phone shows', ['ADD'], [['    if (on.length) put(F.arrayUnion.apply(F, on));', '    if (on.length) { put(next); return 1; }']]],
   ['her tap goes before what she has just logged', ['TAP'], [['    syncPregJourney(u.uid); syncMaternal(u.uid); // what she has logged', '    // what she has logged'], ['    if (!start) syncPregJourney(u.uid);', '    if (false) syncPregJourney(u.uid);']]],
   ['the first entry of a part is written whole', ['NEW'], [['.doc(cat), doc, { merge: true });', '.doc(cat), Object.assign({ data: {}, sharedWith: [] }, doc));']]],
-  ['the first entry of a part does not ask for her journey', ['GONE'], [["    step.update(hhRef.collection('pregnancy').doc(uidNow), { updatedAt: at });\n", '']]],
+  ['the first entry of a part does not ask for her journey', ['GONE'], [["    step.update(hhRef.collection('pregnancy').doc(uidNow), more.by ? { updatedAt: at, by: more.by } : { updatedAt: at });\n", '']]],
   ['a refused start is not owed again', ['AGAIN'], [['{ h.owed[part] = how; throw e; }', '{ throw e; }']]],
   ['a part counts as made once it is sent', ['LATE1', 'LATE2'], [['h.owed[part] = how === 1 ? 2 : 0;', 'h.owed[part] = 0;']]],
   ['what is heard of a part still to be made is taken in, until her health was read', ['EARLY1'], [['if (!its && justBegun(', 'if (!its && matLoaded && justBegun(']]],

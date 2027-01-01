@@ -14,7 +14,7 @@
  *   MIX    a new pregnancy on a phone with entries of the last one not sent: nothing of the last one is in it.
  *   ROUND  one entry of every kind goes out and comes back in one form everywhere, and the next save sends none of it again.
  *   SUPP   a supplement ticked on both phones is taken once, and one tap takes it away; one no longer on her list is not counted.
- *   BY     each save of her health says which pregnancy it is for, in words of its own: that is how the rules can tell one that says nothing.
+ *   BY     each save, of her journey and of each part of her health, says which pregnancy it is for, in words of its own: that is how the rules can tell one that says nothing.
  *   LIST   he adds to the checklist and so does she, both without a signal: both are there.
  *
  *   Not asked here: an entry changed or taken away without a signal. That sends its list as this phone holds it, and is a change of its own.
@@ -95,9 +95,10 @@ const OWN = [
   ['a tick taken out is not said', ['TAKEN'], [['Object.keys(Object.assign({}, old, v)).forEach(function (f) {', 'Object.keys(v).forEach(function (f) {']]],
   ['a refused save counts as sent', ['REFUSED'], [['function owedAgain(known, was, out) { if (known) ', 'function owedAgain(known, was, out) { if (false) ']]],
   ['a start does not say for which one', ['BY'], [['sharedWith: shared, by: by,', 'sharedWith: shared,']]],
+  ['nor of her journey', ['BY'], [['sharedWith: shared, by: saysFor(p),', 'sharedWith: shared,']]],
   ['an entry does not say it', ['BY'], [["by ? ['by', by] : []", '[]']]],
   ['the first entry of a part does not', ['BY'], [['firstOfSection(uidNow, cat, { by: by }, out)', 'firstOfSection(uidNow, cat, {}, out)']]],
-  ['it is said in the same words each time', ['BY'], [['n: Math.random() };', 'n: 1 };']]],
+  ['it is said in the same words each time', ['BY'], [['n: Math.random() }; }', 'n: 1 }; }']]],
   ['a supplement counts once for every tick', ['SUPP'], [], [['return (p.supplements||[]).filter(s=>on[s.id]).map(s=>s.id); }', 'return (p.supplementLog||[]).filter(l=>dayKey(l.at)===dk).map(l=>l.supplementId); }']]],
   ['one tap takes one tick away', ['SUPP'], [], [["const rest=(p.supplementLog||[]).filter(l=>!(l.supplementId===id&&dayKey(l.at)===dk));", "let one=0; const rest=(p.supplementLog||[]).filter(l=>!(l.supplementId===id&&dayKey(l.at)===dk&&!one++));"]]],
 ];
@@ -280,10 +281,10 @@ let SERVED = MINE || '', PAGE = ''; // what the pages get in place of this check
       await down(A, true); await sleep(400); await tick(A, 's2'); await sleep(1000); await B.evaluate(() => { removeSupplement('s2'); closeSheet(); }); await saved(B); await sleep(800); await down(A, false); ok('SUPP ticked on one phone and taken off the list on the other: it is not counted', !!(await until(async () => (await both()).every((x) => same(x, [0, 1, false, false])), 15000)), await both()); await bye(A, B);
     }
     for (const first of [false, true]) if (want('BY')) {
-      const R = first ? 'BY1' : 'BY', say = 'BY ' + (first ? 'from the first entry of each part: ' : 'from the start: ') + 'each save of her health says which pregnancy it is for, in words of its own: '; console.log('\n' + say); const F = await family(R), { A, B } = await pair(R, F, first), H = HERS.slice(1);
+      const R = first ? 'BY1' : 'BY', say = 'BY ' + (first ? 'from the first entry of each part: ' : 'from the start: ') + 'each save says which pregnancy it is for, in words of its own: '; console.log('\n' + say); const F = await family(R), { A, B } = await pair(R, F, first), H = HERS;
       const said = async () => Object.fromEntries(await Promise.all(H.map(async (c) => [c, ((await read(F.at(c))) || {}).by || {}]))), its = Number(((await read(F.at('journey'))).data || {}).createdAt); let was = await said();
       if (!first) ok(say + 'when it is started', its > 0 && H.every((c) => was[c].of === its && was[c].n > 0), [its, was]);
-      for (const [P, id] of [[A, 'a'], [B, 'b'], [A, 'c']]) { await log(P, id); ok('(' + R + ': ' + id + ' is there)', !!(await until(async () => (await has(F, id)).length === HERS.length, 20000)), await has(F, id)); const now = await said(); ok(say + id, H.every((c) => now[c].of === its && now[c].n > 0 && now[c].n !== was[c].n), [its, was, now]); was = now; await sleep(600); }
+      for (const [P, id] of [[A, 'a'], [B, 'b'], [A, 'c']]) { await log(P, id); ok('(' + R + ': ' + id + ' is there)', !!(await until(async () => (await has(F, id)).length === HERS.length, 20000)), await has(F, id)); const now = await said(); ok(say + 'entry ' + id, H.every((c) => now[c].of === its && now[c].n > 0 && now[c].n !== was[c].n), [its, was, now]); was = now; await sleep(600); }
       await A.evaluate((d) => window.LL.matSetShared('health', [d]), F.dan); await saved(A); const h = await read(F.at('health')); ok(say + 'who may see it is changed without', same(h.sharedWith, [F.dan]) && same(h.by, was.health), [h.sharedWith, h.by, was.health]); await bye(A, B);
     }
     if (want('LIST')) {
