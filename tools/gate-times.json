@@ -370,6 +370,8 @@
     "account-switch-save-emu": 115,
     "account-switch-save-mut": 265,
     "account-switch-access-mut": 480,
+    "two-phones-emu": 300,
+    "two-phones-mut": 600,
     "closed-tab-emu": 395,
     "closed-tab-mut": 430,
     "links-tidy-emu": 108.9,

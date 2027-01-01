@@ -814,6 +814,8 @@ const EMU_GATES = [
   { name: 'saves-ask-first-mut3', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=3/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'saves-ask-first-mut4', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=4/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'saves-ask-first-mut5', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=5/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'two-phones-emu', self: ['node', 'test/two-phones-one-record-emulator.test.js'] }, // two of her phones, one record: what she writes on either is in it, whatever the other one still holds (real client, real rules)
+  { name: 'two-phones-mut', self: ['node', 'test/two-phones-one-record-emulator.test.js', '--self-test'], mut: mutOf('test/two-phones-one-record-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'closed-tab-emu', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=closed'] }, // what a closed tab left is taken up once, whole, by one of the others, whatever they read late and whoever dies in between (real client, real rules, real tabs)
   { name: 'closed-tab-mut', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=closed'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'links-tidy-emu', self: ['node', 'test/links-tidy-emulator.test.js'] }, // tidying her invite links holds nothing up, and a used link is still tidied away (real client, real rules)

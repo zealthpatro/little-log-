@@ -1024,7 +1024,7 @@ const FAULTS = `(() => {
       goneOnEcho: mutate("if (pregOwner === uidNow && (pregBack || closed) && !justBegun(state.pregnancy, 'journey')) {", "if (pregOwner === uidNow) {"),
       noNullWait: mutate("    if ((!p || !p.ownerUid) && pregAnsweredFor !== hhRef) return false; // none here yet: see pregAnsweredFor\n", ''),
       noBareListen: mutate("    if (!owner) owner = uidNow;                  // none here, or none owned yet: her own (see pregAnsweredFor)\n", ''),
-      noBareFold: mutate("    if (matBare && !had && owner === matOwner) Object.keys(matBare).forEach(function (k) { p[k] = matBare[k]; });\n", ''),
+      noBareFold: mutate('      Object.keys(matBare).forEach(function (k) { p[k] = matBare[k]; });\n', ''),
       noJourneyRetry: mutate("          if (ensurePregListeners._gen === gen && hhRef === ownRef && auth.currentUser && auth.currentUser.uid === uidNow) listenOwn();\n", ''),
       noJourneyAnswer: mutate("        applyingRemote = false;\n        answered(doc);\n", "        applyingRemote = false;\n"),
     };

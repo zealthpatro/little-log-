@@ -36,7 +36,7 @@ const LIST = "  function pregListOf(p) { return samePreg(pregSharedFor, p) === '
 const MUTANTS = [ // what is broken, the cases that have to see it, the rows that all have to turn red, the edits of the store
   ['the last list goes with every pregnancy', ['born', 'trying', 'tablet', 'other'], ['born: saved, the sheet still open: nobody', 'born: and Sam\'s phone has nothing of it',
     'born: closed without an answer, and edited: nobody', 'trying: nobody', 'tablet: the next one: nobody', 'other: her own: nobody'], [[LIST, '  function pregListOf(p) { return pregShared || []; }']]],
-  ['it is saved with the last list, the sheet says nobody', ['born', 'own'], ['born: saved, the sheet still open: nobody', 'own: nobody sees it, and nothing of Mia\'s or of the last one is in it'], [['    var shared = pregListOf(p), start = ', '    var shared = pregShared || [], start = ']]],
+  ['it is saved with the last list, the sheet says nobody', ['born', 'own'], ['born: saved, the sheet still open: nobody', 'own: nobody sees it, and nothing of Mia\'s or of the last one is in it'], [["shared = pregListOf(p), start = owes(p, 'journey')", "shared = pregShared || [], start = owes(p, 'journey')"]]],
   ['her sheet starts from the last list', ['born'], ['born: and her own sheet says nobody, from the moment she saves'],
     [['return state.pregnancy ? pregListOf(state.pregnancy).slice() : [];', 'return (pregShared || []).slice();']]],
   ['the list that comes with the record is not known as its own', ['day', 'slow'], ['day: opened again, and edited at once: it stands; and so says her own sheet', 'slow: with no signal, her own sheet still says who sees it', 'day: Nan taken off on the tablet, edited here: it stands; and so says her own sheet'],

@@ -13202,7 +13202,7 @@ function savePlanning(){
     careTeam:[], appts:[], symptoms:[], weights:[], bp:[], kicks:[], contractions:[],
     birthPlan:'', bag:[], moments:[],
     conditions:{}, glucose:[], urine:[], supplements:[], supplementLog:[], nausea:[],
-    glucoseUnit:'mmol', bornBabyId:null, createdAt:now() };
+    glucoseUnit:'mmol', bornBabyId:null, createdAt:pregStartedAt(state.pregnancy) };
   // Same reason as savePregnancy: the wellbeing log belongs to her, not to a pregnancy, and the
   // mhealth category doc is written whole. Starting to try again must not erase what she wrote.
   if(_priorMood) state.pregnancy.moodLog=_priorMood;
@@ -14039,6 +14039,9 @@ function archiveBornPregnancy(prev){
     if(before+len(entry)>KEPT_ROOM){ delete entry[k]; entry.leftOut=(entry.leftOut||[]).concat(k); } });
   state.pregnancyArchive.unshift(entry);
 }
+/* When a pregnancy was started is what tells it from the last one (samePreg in store-firebase.js). So never the same moment as
+   the one before it, and never earlier, whatever this phone's clock says. */
+function pregStartedAt(prev){ return Math.max(now(), ((prev&&Number(prev.createdAt))||0)+1); }
 function savePregnancy(){
   if(!pregSwapReady()) return;
   const sel=(($('#pgCountry')||{}).value)||detectCountry();
@@ -14086,7 +14089,7 @@ function savePregnancy(){
     birthPlan:'', bag:defaultBag(), moments:[],
     conditions:{}, glucose:[], urine:[], supplements:[], supplementLog:[], nausea:[],
     glucoseUnit:(cc==='us'||cc==='uae')?'mgdl':'mmol',
-    bornBabyId:null, createdAt:now() };
+    bornBabyId:null, createdAt:pregStartedAt(prev) };
   if(keepMood) state.pregnancy.moodLog=keepMood;      // hers, and continuous across pregnancies
   try{ localStorage.setItem('cubby-country', VAX_SCHEDULES[cc]?cc:detectCountry()); }catch(e){}
   pregView='week'; persist();
@@ -17000,7 +17003,8 @@ function saveUrine(){ if(!pregHealthCanWrite())return; const v=(($('#urResult')|
 function deleteUrine(id){ if(!pregHealthCanWrite())return; state.pregnancy.urine=(state.pregnancy.urine||[]).filter(u=>u.id!==id); persist(); openBPWatch(); }
 
 /* ---- Supplements & meds (daily adherence) ---- */
-function supplementsTakenToday(){ const p=state.pregnancy; const dk=dayKey(now()); return (p.supplementLog||[]).filter(l=>dayKey(l.at)===dk).map(l=>l.supplementId); }
+// Each supplement still on her list once, also when two phones have ticked it.
+function supplementsTakenToday(){ const p=state.pregnancy; const dk=dayKey(now()); const on={}; (p.supplementLog||[]).forEach(l=>{ if(dayKey(l.at)===dk) on[l.supplementId]=1; }); return (p.supplements||[]).filter(s=>on[s.id]).map(s=>s.id); }
 function isSupplementTakenToday(id){ return supplementsTakenToday().indexOf(id)>=0; }
 function openSupplements(){
   ensurePregFields(state.pregnancy);
@@ -17024,7 +17028,7 @@ function openSupplements(){
 function addSupplement(name){ if(!pregHealthCanWrite())return; ensurePregFields(state.pregnancy); state.pregnancy.supplements.push({id:uid(),name:name}); persist(); openSupplements(); }
 function addSupplementInput(){ const el=$('#supNew'); const v=(el&&el.value.trim())||''; if(!v)return; addSupplement(v); }
 function removeSupplement(id){ if(!pregHealthCanWrite())return; const p=state.pregnancy; p.supplements=(p.supplements||[]).filter(s=>s.id!==id); p.supplementLog=(p.supplementLog||[]).filter(l=>l.supplementId!==id); persist(); openSupplements(); }
-function toggleSupplementToday(id){ if(!pregHealthCanWrite())return; const p=state.pregnancy; const dk=dayKey(now()); const idx=(p.supplementLog||[]).findIndex(l=>l.supplementId===id&&dayKey(l.at)===dk); if(idx>=0) p.supplementLog.splice(idx,1); else p.supplementLog.push({id:uid(),at:now(),supplementId:id}); persist(); openSupplements(); }
+function toggleSupplementToday(id){ if(!pregHealthCanWrite())return; const p=state.pregnancy; const dk=dayKey(now()); const rest=(p.supplementLog||[]).filter(l=>!(l.supplementId===id&&dayKey(l.at)===dk)); if(rest.length<(p.supplementLog||[]).length) p.supplementLog=rest; else p.supplementLog.push({id:uid(),at:now(),supplementId:id}); persist(); openSupplements(); }
 
 /* ---- Nausea & hydration ---- */
 let nzFluids=true;

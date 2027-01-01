@@ -364,21 +364,18 @@ const seed = (over) => Object.assign({
     const store = fs.readFileSync(path.join(ROOT, 'app/store-firebase.js'), 'utf8');
     const fn = store.slice(store.indexOf('async function syncSharedPrecon'), store.indexOf('async function syncPregJourney'));
     ok('syncSharedPrecon exists', fn.length > 200, fn.length);
-    ok('it writes the single field path data.precon', /update\(\{ 'data\.precon': p\.precon \|\| \[\]/.test(fn), fn);
+    ok('it looks at the checklist and at nothing else', /list = \{ precon: journeyHere\(p\)\.precon \|\| \[\] \}, out = toSend\(was \|\| \{\}, list, !!was\);/.test(fn), fn);
     // Paired with the length, because an empty slice makes "contains no .set(" true for free.
     ok('it never .set()s the whole journey from a non-owner', fn.length > 200 && !/\.set\(/.test(fn), fn);
-    ok('a refusal drops the signature so the owner\'s list comes back', /knownPrecon = null;/.test(fn), fn);
+    ok('a refusal is not owed again, so the owner\'s list comes back', /if \(e && e\.code === 'permission-denied'\) \{[\s\S]*\} else if \([^\n]*\) owedAgain\(/.test(fn), fn);
     ok('and a permission denial is surfaced, not swallowed', /permission-denied/.test(fn) && /preconDenied = true/.test(fn), fn);
-    ok('it only writes when the CHECKLIST changed, not on every save of anything', /var sig = stableStringify\(p\.precon \|\| \[\]\);/.test(fn) && /if \(knownPrecon === sig\) return;/.test(fn), fn);
+    ok('it only writes when the CHECKLIST changed, not on every save of anything', /if \(!out\.length\) return;/.test(fn), fn);
     const apply = store.slice(store.indexOf('function applyPregJourney'), store.indexOf('function clearPregJourneyState'));
-    ok('an unsaved tick survives the snapshot it caused', /keepPrecon/.test(apply) && /if \(keepPrecon\) p\.precon = keepPrecon;/.test(apply), apply);
-    /* The line that made this whole change lose data. `unsaved` is a WHOLE-DOCUMENT comparison and
-       it is latched true on every phone a second after boot (ensurePregFields adds `gentle` and
-       `guesses`, which pregJourneyData does not strip). Hanging keepPrecon off it meant both phones
-       kept their own list forever and adopted nobody else's. Section 14 runs it; this asserts the
-       shape so a later edit cannot quietly put it back. */
-    ok('and it is kept on a checklist-only dirty flag, never on the doc-wide one', /preconDirty/.test(apply) && /knownPrecon !== null && stableStringify\(p\.precon \|\| \[\]\) !== knownPrecon/.test(apply), apply);
-    ok('a device holding nothing of its own adopts the checklist it is sent', /else \{ try \{ knownPrecon = stableStringify\(data\.precon \|\| \[\]\); \}/.test(apply), apply);
+    /* Asked field by field, never of the whole record: ensurePregFields adds `gentle` and `guesses` on the first render, so
+       a whole-record comparison is "changed" on every phone a second after boot, and each would keep its own list for good.
+       Section 14 runs it; this asserts the shape so a later edit cannot quietly put it back. */
+    ok('what is changed here and not sent is kept, field by field, and on his phone only of the checklist', /p\[k\] = takenIn\(owner === me \|\| k === 'precon' \? was : null, k, here\[k\], data\[k\]\);/.test(apply), apply);
+    ok('and what the server holds is remembered as the server has it', /knownPregJourney = fields;/.test(apply), apply);
   }
 
 
@@ -431,6 +428,12 @@ const seed = (over) => Object.assign({
       justBegun: fnSrc(storeSrc, 'function justBegun(p, part)'),
       madeWhole: fnSrc(storeSrc, 'function madeWhole(part, sent)'),
       ensurePregFields: fnSrc(idxSrc, 'function ensurePregFields(p)'),
+      saysSomething: fnSrc(storeSrc, 'function saysSomething(v)'),
+      sendTo: fnSrc(storeSrc, 'function sendTo(ref, out)'),
+      pathOf: fnSrc(storeSrc, 'function pathOf(ks)'),
+      // What is changed here and not sent, coming in and going out; and the three-way merge under it.
+      changes: (() => { const a = storeSrc.indexOf('  /* TWO PHONES, ONE RECORD OF HERS.'), b = storeSrc.indexOf("  // Fold a category doc's data back"); return a > 0 && b > a ? storeSrc.slice(a, b) : null; })(),
+      merge: (() => { const a = storeSrc.indexOf('  function idListOf(v)'), b = storeSrc.indexOf('  // Before the snapshot is applied: the keys'); return a > 0 && b > a ? storeSrc.slice(a, b) : null; })(),
       /* applyPregJourney runs every snapshot through ing().blob(), store-firebase's handle on
          window.cubbyIngest. Both come in verbatim too, so this run grades the ingest the real
          client runs (a scrub that ate data.precon would fail here), not a pass-through. */
@@ -446,7 +449,7 @@ const seed = (over) => Object.assign({
     const R = { error: null };
     if (!missing.length && cats.length > 200 && meta) {
       try {
-        const clone = (o) => JSON.parse(JSON.stringify(o));
+        const clone = (o) => JSON.parse(JSON.stringify(o)), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
         const cloud = {
           doc: { ownerUid: 'uidMama', sharedWith: ['uidPapa'], data: { id: 'pg1', stage: 'planning', cycleLen: 28, precon: PRECON() } },
           writes: [], allowShared: true,
@@ -455,14 +458,19 @@ const seed = (over) => Object.assign({
         // member in sharedWith writes data.precon and nothing else, and allowShared=false is the
         // household whose rules have not been deployed yet.
         const net = {
-          update: async (from, o) => {
-            const keys = Object.keys(o);
-            const scoped = keys.every((k) => k === 'data.precon' || k === 'updatedAt');
+          // As the app calls it: update(path, value, path, value, ...).
+          update: async (from, args) => {
+            const all = []; for (let k = 0; k < args.length; k += 2) all.push([args[k].path || [args[k]], args[k + 1]]);
+            const scoped = all.every(([at]) => same(at, ['updatedAt']) || (at[0] === 'data' && at[1] === 'precon'));
             const may = from === cloud.doc.ownerUid
               || (cloud.allowShared && cloud.doc.sharedWith.indexOf(from) >= 0 && scoped);
             if (!may) { const e = new Error('denied'); e.code = 'permission-denied'; throw e; }
-            if (o['data.precon']) cloud.doc.data.precon = clone(o['data.precon']);
-            if (o.data) cloud.doc.data = clone(o.data); // what she logs: the data alone, never who may see it
+            for (const [at, v] of all) { // what she logs: the data alone, never who may see it
+              if (at[0] !== 'data') continue;
+              let into = cloud.doc.data; at.slice(1, -1).forEach((k) => { into = into[k] = into[k] || {}; }); const last = at[at.length - 1];
+              if (v && v.union) into[last] = (into[last] || []).concat(clone(v.union).filter((x) => !(into[last] || []).some((y) => same(x, y))));
+              else if (v && v.gone) delete into[last]; else into[last] = clone(v);
+            }
             cloud.writes.push(from + ':update');
           },
           set: async (from, o) => {
@@ -474,15 +482,16 @@ const seed = (over) => Object.assign({
         const DEVICE = `
           var state = { pregnancy: null };
           var pregShared = [], pregSharedFor = null, pregOwner = null;
-          var knownPregJourney = null, knownPrecon = null, preconDenied = false, booted = false;
+          var knownPregJourney = null, preconDenied = false, booted = false;
           var hers = { ref: null, p: null, here: false, owed: {} };
           var matBare = null, matOwner = null; // applyPregJourney folds a health answer kept aside (store-firebase.js)
           var pregSeen = null, auth = { currentUser: { uid: uid } }; // and leaves the page alone on an answer that brings nothing new
           var toasts = [];
+          var firebase = { firestore: { FieldPath: function () { this.path = Array.prototype.slice.call(arguments); }, FieldValue: { arrayUnion: function () { return { union: Array.prototype.slice.call(arguments) }; }, delete: function () { return { gone: true }; } } } };
           function rerender() {}
           var window = { toast: function (t) { toasts.push(t); }, LL: { serverTimestamp: function () { return 'TS'; } } };
           var hhRef = { collection: function () { return { doc: function () { return {
-            update: function (o) { return net.update(uid, o); },
+            update: function () { return net.update(uid, Array.prototype.slice.call(arguments)); },
             set: function (o) { return net.set(uid, o); }
           }; } }; } };
           ${need.ingest}
@@ -498,6 +507,11 @@ const seed = (over) => Object.assign({
           ${need.owes}
           ${need.justBegun}
           ${need.madeWhole}
+          ${need.saysSomething}
+          ${need.merge}
+          ${need.changes}
+          ${need.pathOf}
+          ${need.sendTo}
           ${need.applyPregJourney}
           ${need.syncSharedPrecon}
           ${need.syncPregJourney}

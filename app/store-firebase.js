@@ -185,7 +185,7 @@
   var matOwner = null;    // uid we are currently listening to
   var matShared = {};     // category -> sharedWith[] (last seen: what her sheet shows, and what a start here says)
   var matStarted = null;  // the pregnancy started here whose health lists are in matShared, empty until she says who
-  var knownMat = {};      // category -> sig of the data last sent or taken in (diffing); none: no record is known on the server
+  var knownMat = {};      // category -> each field as last taken in or sent (see changedHere); none: no record is known on the server
   /* What this phone last sent, or last took in, for each category and for her journey: { p: the pregnancy it went
      into, sig }. The server's answer to a save of hers reads as a change (updatedAt gets its real time), and folding
      it put the first of two quick saves back over the second, which had not gone out yet and then never did. An
@@ -252,7 +252,7 @@
   var pregEnded = null;   // the moment hers was started that the server has said is gone, in this family: see her own listener
   var pregShared = [];    // sharedWith[] for the journey (the same)
   var pregSharedFor = null; // the pregnancy on the screen that list came with: another one starts shared with nobody
-  var knownPregJourney = null; // sig of the data last sent or taken in (diffing)
+  var knownPregJourney = null; // each field as last taken in or sent (see changedHere)
   /* WHO MAY SEE HER RECORDS IS SAID BY HER TAP, AND BY NOTHING ELSE. An entry is an update of the data alone: it never
      says who may see it, and it never makes a record. A record is made whole, list and all, only when a pregnancy starts
      here (or is claimed or moved here): then each part is owed once. `hers`: the pregnancy of hers this page last took in
@@ -286,17 +286,6 @@
     if (off.length) put(F.arrayRemove.apply(F, off));
     return on.length + off.length;
   }
-  /* The preparation checklist gets its OWN last-synced signature, and it has to.
-     knownPregJourney is a whole-document signature, and every device latches permanently
-     different from it about a second after boot: applyPregJourney adopts the server's data, then
-     the first render calls ensurePregFields, which adds `gentle` and `guesses` locally. Neither is
-     stripped by pregJourneyData, so `unsaved` below is TRUE forever on every phone, including
-     phones holding no edit at all. Keying "do I owe the cloud a checklist?" off that flag meant a
-     partner's tick was kept locally by BOTH devices and adopted by neither: his tick never reached
-     her, and her next save wrote her stale list back over it. This signature moves only when the
-     checklist itself is adopted from a snapshot or successfully written, so it means exactly what
-     it says. */
-  var knownPrecon = null;      // sig of the precon array we last adopted from / wrote to the cloud
   var legacyBlobPreg = null;   // a journey found in a legacy `app` blob, awaiting one-time relocation
   var pregMigrated = false;    // owner has already relocated the legacy journey this session
 
@@ -1563,7 +1552,7 @@
     matOwner = null; matShared = {}; matStarted = null; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null; matSeen = {}; pregSeen = null;
     pregOwnSaid = { doc: null, live: false };
     hers = { ref: null, p: null, here: false, owed: {} };
-    pregOwner = null; pregBack = false; pregEnded = null; pregShared = []; pregSharedFor = null; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
+    pregOwner = null; pregBack = false; pregEnded = null; pregShared = []; pregSharedFor = null; knownPregJourney = null; legacyBlobPreg = null; pregMigrated = false;
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
     ensureOtherPregPhotoListener(null); pregPhotoUnsubOther = {}; pregPhotoOtherOwner = null; pregPhotoOtherDoc = null;
     circlePhotoIds = {}; circlePhotoAuthor = {}; pregBytesMigrating = false;
@@ -2620,13 +2609,58 @@
   }
 
   /* ---------- maternal-private sync (mhealth subcollection) ---------- */
-  // A category just sent: remembered as the server will hand it back, read the way applyMatDoc reads it (see matSeen).
-  function matSent(cat, p, data, shared) {
-    var I = ing(), back = ('mat' in I ? I : PASS).mat(plainCopy(data)), own = {};
-    MAT_CATS[cat].forEach(function (k) { if (back[k] !== undefined) own[k] = back[k]; });
-    knownMat[cat] = stableStringify(data);
-    matSeen[cat] = { p: p, sig: stableStringify([own, shared]) };
+  /* TWO PHONES, ONE RECORD OF HERS. This phone remembers each field as it last took it in or sent it. What differs from that
+     was changed here and is not sent. Coming in, it stays on top of what the server has, entry by entry (mergeBlobValue);
+     going out, only it is sent, and of a list that has only grown, only the new entries. Both sides are read the way a
+     snapshot is read, so an entry has one form everywhere. */
+  function fieldsOf(data) { var f = {}; Object.keys(data).forEach(function (k) { if (data[k] !== undefined) f[k] = stableStringify(data[k]); }); return f; }
+  function seenSig(fields, shared) { return stableStringify([fields, shared]); }
+  // What the app fills in by itself (ensurePregFields) is not something she has said.
+  function filledIn(k, v) {
+    if (k === 'stage') return v === 'expecting';
+    if (k === 'cycleLen') return v === 28;
+    if (k === 'gentle') return !Object.keys(v || {}).some(function (g) { return v[g]; });
+    return k === 'glucoseUnit' || !saysSomething(v);
   }
+  function changedHere(was, k, v) { return v !== undefined && (was[k] === undefined ? !filledIn(k, v) : stableStringify(v) !== was[k]); }
+  function asTaken(was, k) { return was[k] === undefined ? undefined : JSON.parse(was[k]); }
+  // One field of the server's copy, with what she has changed here on top. Without `was` there is nothing of hers to keep.
+  function takenIn(was, k, here, there) { return was && changedHere(was, k, here) ? mergeBlobValue(asTaken(was, k), here, there) : there; }
+  // The new entries of a list that has only grown; null when an entry was changed, moved or removed, or has no id.
+  function onlyNew(was, now) {
+    var W = idListOf(was || []), N = idListOf(now);
+    if (!W || !N || !N.keyOrder.length || W.keyOrder.some(function (key) { return ser3(N.byId[key]) !== ser3(W.byId[key]); })) return null;
+    var more = N.keyOrder.filter(function (key) { return !W.byId[key]; }).map(function (key) { return N.byId[key]; });
+    return more.length ? more : null;
+  }
+  /* What goes out, [path, value] each, and `then`: the fields once it is sent. `sure`: `was` is what this very pregnancy had
+     here. If not, an entry could be on the server in another form, and adding it would leave two: then the field goes whole. */
+  function toSend(was, data, sure) {
+    var F = firebase.firestore.FieldValue, out = [], ks = Object.keys(data).filter(function (k) { return changedHere(was, k, data[k]); });
+    out.then = Object.assign({}, was);
+    if (ks.length && data.glucoseUnit && was.glucoseUnit === undefined) ks.push('glucoseUnit'); // filled in, but her readings are read by it
+    ks.forEach(function (k) {
+      var v = data[k]; out.then[k] = stableStringify(v);
+      var old = asTaken(was, k), more = sure ? onlyNew(old, v) : null;
+      if (more) out.push([['data', k], F.arrayUnion.apply(F, more)]);
+      else if (sure && plainObj(v)) Object.keys(Object.assign({}, old, v)).forEach(function (f) { // tick by tick, one taken out too
+        if (ser3((old || {})[f]) !== ser3(v[f])) out.push([['data', k, f], v[f] === undefined ? F.delete() : v[f]]);
+      });
+      else out.push([['data', k], v]);
+    });
+    return out;
+  }
+  // Refused: what it said is not on the server. It counts as unsent again, stays on the screen, and goes out with the next save.
+  function owedAgain(known, was, out) { if (known) out.forEach(function (o) { var k = o[0][1]; if (was[k] === undefined) delete known[k]; else known[k] = was[k]; }); }
+  // Her health and her journey as this phone holds them, read the way a snapshot of them is read.
+  function matHere(cat, p) {
+    var I = ing(), some = {}, own = {}; if (!p) return own;
+    MAT_CATS[cat].forEach(function (k) { if (p[k] !== undefined) some[k] = p[k]; });
+    some = ('mat' in I ? I : PASS).mat(plainCopy(some));
+    MAT_CATS[cat].forEach(function (k) { if (some[k] !== undefined) own[k] = some[k]; });
+    return own;
+  }
+  function journeyHere(p) { return ing().blob(plainCopy(pregJourneyData(p))); }
   // Fold a category doc's data back into state.pregnancy (private fields live in memory only). `its`: hers in any case.
   function applyMatDoc(cat, d, its) {
     if (!d) return;
@@ -2647,13 +2681,14 @@
     var I = ing(), data = ('mat' in I ? I : PASS).mat(d.data || {});
     var own = {};
     MAT_CATS[cat].forEach(function (k) { if (data[k] !== undefined) own[k] = data[k]; });
-    var sig = stableStringify([own, matShared[cat]]), seen = matSeen[cat];
+    var fields = fieldsOf(own), sig = seenSig(fields, matShared[cat]), seen = matSeen[cat], me = auth.currentUser && auth.currentUser.uid;
     if (state.pregnancy && knownMat[cat] !== undefined && seen && seen.p === state.pregnancy && seen.sig === sig) return; // nothing new: see matSeen
-    knownMat[cat] = stableStringify(own); // don't immediately re-write what we just received
+    var was = matOwner === me && seen && seen.p === state.pregnancy ? knownMat[cat] : null; // on a partner's phone the server's copy stands
+    knownMat[cat] = fields;
     matSeen[cat] = { p: state.pregnancy, sig: sig };
     // No pregnancy here: aside, never a pregnancy made of her health alone (see matBare).
-    var into = state.pregnancy || (matBare = matBare || {});
-    Object.keys(own).forEach(function (k) { into[k] = own[k]; });
+    var into = state.pregnancy || (matBare = matBare || {}), here = was ? matHere(cat, into) : {};
+    Object.keys(own).forEach(function (k) { into[k] = takenIn(was, k, here[k], own[k]); });
   }
   /* A SECOND TAB. One tab of a browser listens for all of them (synchronizeTabs), and a tab opened after it only
      ever hears "from the cache" for what the first already listens to: waiting for a server snapshot there waits
@@ -2822,12 +2857,20 @@
   function saysSomething(v) { return v !== undefined && v !== null && v !== '' && (typeof v !== 'object' || Object.keys(v).length > 0); }
   /* A section the server has no record of. It is made only beside her journey, in one act: with the journey gone, neither is
      written. And it is merged in: one made on another phone of hers meanwhile keeps its list and its other entries. */
-  function firstOfSection(uidNow, cat, more) {
+  function firstOfSection(uidNow, cat, more, out) {
     var step = db.batch(), at = window.LL.serverTimestamp(), doc = Object.assign({ ownerUid: uidNow, category: cat, updatedAt: at }, more);
-    var fields = Object.keys(doc).filter(function (k) { return k !== 'data'; }).concat(Object.keys(doc.data || {}).map(function (k) { return 'data.' + k; }));
-    step.set(hhRef.collection('mhealth').doc(uidNow).collection('cat').doc(cat), doc, { mergeFields: fields });
+    (out || []).forEach(function (o) {
+      var into = doc, path = o[0]; path.slice(0, -1).forEach(function (k) { into = into[k] = into[k] || {}; }); into[path[path.length - 1]] = o[1];
+    });
+    // `merge`, and never `mergeFields`: a field named there is emptied before an entry is added to it.
+    step.set(hhRef.collection('mhealth').doc(uidNow).collection('cat').doc(cat), doc, { merge: true });
     step.update(hhRef.collection('pregnancy').doc(uidNow), { updatedAt: at });
     return step.commit();
+  }
+  function pathOf(ks) { return new (Function.prototype.bind.apply(firebase.firestore.FieldPath, [null].concat(ks)))(); }
+  function sendTo(ref, out) {
+    var args = []; out.forEach(function (o) { args.push(pathOf(o[0]), o[1]); });
+    return ref.update.apply(ref, args.concat('updatedAt', window.LL.serverTimestamp()));
   }
   // The owner writes her changed category docs: the data alone (see hers). No-op for non-owners. True: the server has it all.
   async function syncMaternal(uidNow) {
@@ -2838,16 +2881,14 @@
     var base = hhRef.collection('mhealth').doc(uidNow).collection('cat');
     var writes = [];
     Object.keys(MAT_CATS).forEach(function (cat) {
-      var data = {};
-      MAT_CATS[cat].forEach(function (k) { if (p[k] !== undefined) data[k] = p[k]; });
-      var shared = matListOf(p, cat), start = owes(p, cat), had = knownMat[cat] !== undefined;
-      if (!start && knownMat[cat] === stableStringify(data)) return;
-      var some = {}; Object.keys(data).forEach(function (k) { if (saysSomething(data[k])) some[k] = data[k]; });
-      if (!start && !had && !Object.keys(some).some(function (k) { return k !== 'glucoseUnit'; })) return; // no record there, and nothing to say
-      matSent(cat, p, data, shared);
+      var data = matHere(cat, p), shared = matListOf(p, cat), start = owes(p, cat), had = knownMat[cat] !== undefined;
+      var was = had ? knownMat[cat] : {}, out = toSend(was, data, !had || matSeen[cat].p === p);
+      if (!start && !out.length) return;
+      knownMat[cat] = start ? fieldsOf(data) : out.then;
+      matSeen[cat] = { p: p, sig: seenSig(knownMat[cat], shared) };
       if (start) writes.push(madeWhole(cat, base.doc(cat).set({ ownerUid: uidNow, category: cat, data: data, sharedWith: shared, updatedAt: window.LL.serverTimestamp() })));
-      else if (had) writes.push(base.doc(cat).update({ data: data, updatedAt: window.LL.serverTimestamp() }));
-      else writes.push(firstOfSection(uidNow, cat, { data: some }).catch(function (e) { delete knownMat[cat]; throw e; }));
+      else if (had) writes.push(sendTo(base.doc(cat), out).catch(function (e) { if (matSeen[cat] && matSeen[cat].p === p) owedAgain(knownMat[cat], was, out); throw e; }));
+      else writes.push(firstOfSection(uidNow, cat, {}, out).catch(function (e) { delete knownMat[cat]; throw e; }));
     });
     try { await Promise.all(writes); return true; } catch (e) { console.warn('mhealth push', e); return false; }
   }
@@ -2855,57 +2896,25 @@
   /* ---------- pregnancy-journey sync (owner-owned pregnancy doc, Item 7) ---------- */
   // Fold an owner's journey doc into state.pregnancy. Maternal-private HEALTH already loaded
   // from the mhealth listener is preserved (the journey doc never carries it).
-  /* THE BUG THIS GUARDS AGAINST, because it destroyed real data and the shape of it is not obvious.
-     A parent ticked an antenatal appointment. It appeared, then un-ticked itself about a second later,
-     and her journey doc ended up with SEVEN appointments and zero ticks — `at` null on every row, so
-     not one tap had ever been saved. She was tapping the same boxes over and over.
-
-     Two lines conspired. This function used to overwrite every field from the snapshot, including the
-     whole `appts` array, AND set knownPregJourney to the server's signature. syncPregJourney then
-     refuses to write when `knownPregJourney === sig` — an echo guard, and a correct one. But once the
-     snapshot had erased the local tick, the local signature MATCHED the server's, so the guard
-     concluded there was nothing to send. The edit was wiped from memory and its write cancelled in the
-     same breath. Any other household activity produces a snapshot, so this fired constantly.
-
-     So: if this device is holding an edit it has not managed to save, keep our appts and do NOT adopt
-     the incoming signature — the pending write has to stay pending. Other fields still take the remote
-     value, so this stays a narrow rule rather than "ignore the server when we feel like it". */
+  /* What she has just changed here survives the next snapshot (a ticked appointment once un-ticked itself a second later). It
+     stays on top of what comes in, field by field and entry by entry (takenIn). What is remembered as known is the server's
+     copy, so the change still differs from it, and still goes out. */
   function applyPregJourney(owner, d) {
     if (!d) return;
     var data = ing().blob(d.data || {}); // a partner writes data.precon here, so it is ingested like the blob
     var me = auth.currentUser && auth.currentUser.uid, one = samePreg(state.pregnancy, data);
     if (owner === me && one === 'other' && justBegun(state.pregnancy, 'journey')) return; // the last one's: see justBegun
     pregShared = d.sharedWith || [];
-    var sig = stableStringify([data, pregShared]);
+    var fields = fieldsOf(data), sig = seenSig(fields, pregShared);
     if (owner === me && state.pregnancy && knownPregJourney !== null && pregSeen && pregSeen.p === state.pregnancy && pregSeen.sig === sig) {
       state.pregnancy.ownerUid = owner; matBare = null; return; // nothing new in her own journey: see matSeen
     }
     var had = !!state.pregnancy;
     var p = state.pregnancy || {};
-    if (p.id && data.id && p.id !== data.id) { p = {}; knownPrecon = null; } // a different pregnancy -> drop stale fields
-
-    var unsaved = false;
-    try {
-      if (knownPregJourney && state.pregnancy) {
-        unsaved = stableStringify(pregJourneyData(state.pregnancy)) !== knownPregJourney;
-      }
-    } catch (e) { unsaved = false; }
-    var keepAppts = (unsaved && Array.isArray(p.appts)) ? p.appts : null;
-    /* The checklist needs the identical protection and needs it more, because here the second
-       writer is the normal case rather than the unlucky one. But it must NOT hang off `unsaved`:
-       that flag is latched true on every device (see knownPrecon above), so keying off it kept the
-       local list forever and threw away every checklist the cloud ever sent. Ask the narrow
-       question instead: is THIS device holding a checklist edit it has not managed to save? */
-    var preconDirty = false;
-    try { preconDirty = knownPrecon !== null && stableStringify(p.precon || []) !== knownPrecon; } catch (e) { preconDirty = false; }
-    var keepPrecon = (preconDirty && Array.isArray(p.precon)) ? p.precon : null;
-
-    Object.keys(data).forEach(function (k) { p[k] = data[k]; });
-    if (keepAppts) p.appts = keepAppts;
-    // Not holding one of our own: adopt theirs, and remember it, so the next snapshot is judged
-    // against what we actually have rather than against a doc-wide signature that never matches.
-    if (keepPrecon) p.precon = keepPrecon;
-    else { try { knownPrecon = stableStringify(data.precon || []); } catch (e) {} }
+    var was = had && one !== 'other' && pregSeen && pregSeen.p === p ? knownPregJourney : null, here = was ? journeyHere(p) : {};
+    if (p.id && data.id && p.id !== data.id) { p = {}; was = null; } // a different pregnancy -> drop stale fields
+    // On a member's phone only the checklist can be theirs to change: everything else is the owner's, as the server has it.
+    Object.keys(data).forEach(function (k) { p[k] = takenIn(owner === me || k === 'precon' ? was : null, k, here[k], data[k]); });
     p.ownerUid = owner; // routing meta lives on the doc, not in data
     state.pregnancy = pregSharedFor = p;
     if (owner === me) { // on the server, so nothing of it is made again; one begun here still owes what has not gone out
@@ -2913,12 +2922,13 @@
       else hers = { ref: hhRef, p: p, here: false, owed: {} };
     }
     // Her pregnancy has come onto a phone that held none, after her health's answer: that answer is its health.
-    if (matBare && !had && owner === matOwner) Object.keys(matBare).forEach(function (k) { p[k] = matBare[k]; });
+    if (matBare && !had && owner === matOwner) {
+      Object.keys(matBare).forEach(function (k) { p[k] = matBare[k]; });
+      Object.keys(matSeen).forEach(function (c) { if (!matSeen[c].p) matSeen[c].p = p; });
+    }
     matBare = null;
 
-    // Adopt the server signature ONLY when nothing local is waiting to go out. Doing it
-    // unconditionally is what cancelled the write.
-    if (!unsaved) knownPregJourney = stableStringify(data);
+    knownPregJourney = fields; // what she has changed here still differs from it, and goes out
     pregSeen = { p: p, sig: sig };
   }
   // Who may see this pregnancy. She says it for each one: a list that came with another is not this one's.
@@ -2946,7 +2956,7 @@
   // member never even learns a pregnancy exists, and an owner who ended it sees it cleared).
   function clearPregJourneyState() {
     state.pregnancy = null;
-    preconDenied = false; knownPrecon = null; // a refusal belongs to one journey; the next one starts unjudged
+    preconDenied = false; // a refusal belongs to one journey; the next one starts unjudged
     matOwner = null; matShared = {}; knownMat = {}; matLoaded = false; matBare = null;
     matUnsub.forEach(function (u) { try { u(); } catch (e) {} }); matUnsub = [];
     ensureOtherPregPhotoListener(null); // and stop rendering byte we may no longer see
@@ -3099,7 +3109,7 @@
   function ensurePregListeners(uidNow) {
     if (pregFor && pregFor.ref === hhRef && pregFor.uid === uidNow) { followMemberList(uidNow); return; }
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
-    pregUnsub = []; pregOwner = null; pregBack = false; pregEnded = null; pregShared = []; knownPregJourney = null; knownPrecon = null;
+    pregUnsub = []; pregOwner = null; pregBack = false; pregEnded = null; pregShared = []; knownPregJourney = null;
     if (!hhRef || !uidNow) return;
     pregFor = { ref: hhRef, uid: uidNow };
     pregUnsub.push(function () {
@@ -3148,8 +3158,9 @@
         applyingRemote = true;
         var servers = !(doc.metadata && doc.metadata.hasPendingWrites);
         /* A save of this phone's that is still on its way shows her journey as there, even once the server has said it is
-           gone. That copy is not taken in; one of the server's own is. */
-        var onlyOurs = doc.exists && !servers && samePreg(pregEnded, (doc.data() || {}).data) === 'same';
+           gone: with what that save says, and nothing else of it, so without its `createdAt`. That copy is not taken in; one of
+           the server's own is, and so is one begun here since, which has a `createdAt` of its own. */
+        var its = (doc.exists && doc.data().data) || {}, onlyOurs = doc.exists && !servers && !!pregEnded && (!its.createdAt || samePreg(pregEnded, its) === 'same');
         if (doc.exists && !onlyOurs) {
           if (servers) { pregBack = true; pregEnded = null; } // the server's copy, not the echo of her own write
           pregOwner = uidNow; applyPregJourney(uidNow, doc.data()); ensureMaternalListeners(uidNow);
@@ -3194,7 +3205,7 @@
       it.gone = !(m in now);
       if (back && it.last) it.show(it.last);
       if (!it.gone) return;
-      if (pregOwner === m) { pregOwner = null; pregShared = []; knownPregJourney = null; knownPrecon = null; }
+      if (pregOwner === m) { pregOwner = null; pregShared = []; knownPregJourney = null; }
       if (it.at !== 'waiting') letGoOfOther(m);
     });
     if (pregWaits) pregWaits = stillAsking();
@@ -3268,26 +3279,16 @@
     var p = state.pregnancy;
     if (!hhRef || !p || !p.ownerUid || p.ownerUid === uidNow) return;
     if (preconDenied) return; // the door is closed; index.html has already gone read-only
-    /* Compared on the checklist alone, never on the whole-document signature. That signature never
-       matches on any device (knownPrecon, above), so gating on it fired a Firestore write on every
-       single persist() a partner made, about anything at all. */
-    var sig = stableStringify(p.precon || []);
-    if (knownPrecon === sig) return; // nothing of ours is waiting to go out
-    try {
-      await hhRef.collection('pregnancy').doc(p.ownerUid)
-        .update({ 'data.precon': p.precon || [], updatedAt: window.LL.serverTimestamp() });
-      knownPrecon = sig; // it is the cloud's now, so the echo of our own write is adopted quietly
-    } catch (e) {
+    var was = pregSeen && pregSeen.p === p && knownPregJourney, list = { precon: journeyHere(p).precon || [] }, out = toSend(was || {}, list, !!was);
+    if (!out.length) return; // nothing of theirs is waiting to go out
+    if (was) knownPregJourney = out.then;
+    try { await sendTo(hhRef.collection('pregnancy').doc(p.ownerUid), out); } catch (e) {
       console.warn('shared precon push', e);
-      /* Dropping the signature is the honest half: nothing is dirty while it is null, so the very
-         next snapshot restores the owner's list over the tick that did not save, instead of this
-         device holding an edit forever that nobody else will ever see. */
-      knownPrecon = null;
-      if (e && e.code === 'permission-denied') {
+      if (e && e.code === 'permission-denied') { // sent and refused: the next snapshot puts the owner's list back over the tick that did not save
         preconDenied = true;
         try { if (booted) rerender(); } catch (e2) {}
         try { window.toast && window.toast('Could not save that, try again'); } catch (e2) {}
-      }
+      } else if (was && pregSeen && pregSeen.p === p) owedAgain(knownPregJourney, was, out);
     }
   }
   // The owner writes her changed journey doc: the data alone (see hers). A member she shared it
@@ -3296,18 +3297,15 @@
     var p = state.pregnancy;
     if (!hhRef || !p || !p.ownerUid) return;
     if (p.ownerUid !== uidNow) { syncSharedPrecon(uidNow); return; }
-    var data = pregJourneyData(p);
-    var shared = pregListOf(p), start = owes(p, 'journey');
-    var sig = stableStringify(data);
-    if (!start && knownPregJourney === sig) return true;
-    knownPregJourney = sig;
-    pregSeen = { p: p, sig: stableStringify([ing().blob(plainCopy(data)), shared]) };
+    var data = journeyHere(p), shared = pregListOf(p), start = owes(p, 'journey'), sure = !!pregSeen && pregSeen.p === p && !!knownPregJourney;
+    var was = knownPregJourney || {}, out = toSend(was, data, sure);
+    if (!start && !out.length) return true;
+    knownPregJourney = start ? fieldsOf(data) : out.then;
+    pregSeen = { p: p, sig: seenSig(knownPregJourney, shared) };
     try {
       var ref = hhRef.collection('pregnancy').doc(uidNow);
       if (start) await madeWhole('journey', ref.set({ ownerUid: uidNow, data: data, sharedWith: shared, updatedAt: window.LL.serverTimestamp() }));
-      else await ref.update({ data: data, updatedAt: window.LL.serverTimestamp() });
-      // Her write carries the checklist too, so it is no longer hers alone to owe.
-      knownPrecon = stableStringify(data.precon || []);
+      else await sendTo(ref, out).catch(function (e) { if (pregSeen && pregSeen.p === p) owedAgain(knownPregJourney, was, out); throw e; });
       return true;
     } catch (e) { console.warn('pregnancy journey push', e); return false; }
   }
@@ -5632,14 +5630,13 @@
     var next = (uids || []).slice(), was = matListOf(p, cat);
     if (owes(p, cat)) { matShared[cat] = next; syncPregJourney(u.uid); return syncMaternal(u.uid); } // a start says its whole list
     syncPregJourney(u.uid); syncMaternal(u.uid); // what she has logged goes first, or the answer to this tap would put the older record over it
-    var data = {}; MAT_CATS[cat].forEach(function (k) { if (p[k] !== undefined) data[k] = p[k]; });
     var there = knownMat[cat] !== undefined, step = db.batch(), sent = [];
     matShared[cat] = next;
     if (listChange(was, next, function (change) {
       if (there) step.update(hhRef.collection('mhealth').doc(u.uid).collection('cat').doc(cat), { sharedWith: change, updatedAt: window.LL.serverTimestamp() });
       else sent.push(firstOfSection(u.uid, cat, { sharedWith: change }));
     }) === 0) return true;
-    if (there) { matSent(cat, p, data, next); sent.push(step.commit()); }
+    if (there) { matSeen[cat] = { p: p, sig: seenSig(knownMat[cat], next) }; sent.push(step.commit()); }
     try { await Promise.all(sent); return true; } catch (e) { console.warn('matSetShared', e); return false; }
   };
   // Owner removes all her private category docs (called when a pregnancy is removed entirely).
@@ -5689,7 +5686,7 @@
     if (start) return syncPregJourney(u.uid); // a start says its whole list
     var ref = hhRef.collection('pregnancy').doc(u.uid), step = db.batch();
     if (listChange(was, next, function (change) { step.update(ref, { sharedWith: change, updatedAt: window.LL.serverTimestamp() }); }) === 0) return true;
-    pregSeen = { p: p, sig: stableStringify([ing().blob(plainCopy(pregJourneyData(p))), next]) };
+    pregSeen = { p: p, sig: seenSig(knownPregJourney || {}, next) };
     try { await step.commit(); return true; } catch (e) { console.warn('pregSetShared', e); return false; }
   };
   // Owner removes her journey doc (called when a pregnancy is closed). Also clears mhealth.
@@ -5703,7 +5700,7 @@
     var health = window.LL.matClear(), journey = hhRef.collection('pregnancy').doc(u.uid).delete().catch(function () {});
     try { await health; } catch (e) {}
     await journey;
-    if (!state.pregnancy) { pregShared = []; knownPregJourney = null; knownPrecon = null; pregOwner = null; } // see matClear
+    if (!state.pregnancy) { pregShared = []; knownPregJourney = null; pregOwner = null; } // see matClear
   };
 
   /* ---------- account deletion (App Store 5.1.1(v)) ---------- */
