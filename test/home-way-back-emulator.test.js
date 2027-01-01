@@ -435,7 +435,12 @@ const keep = () => { if (!NOTES) return ''; try { fs.mkdirSync(NOTES, { recursiv
     if (AGAIN) {
       console.log(`\nA  a phone that is open when ${FAMILY ? 'the other parent logs a feed' + (AT ? `, ${AT} ms after it asked for the family's entries` : '') : 'the switch is turned'}, ${AGAIN} times` + (SETTLE ? `, left alone ${SETTLE} ms first` : '') + (EXISTS ? ', config/app there before she opens' : '') + (SDK_LOG ? ", with the client's debug lines" : '') + (BARE ? ', nothing of this file in between' : ''));
       for (let i = 0; i < AGAIN; i++) {
-        const r = await run('a' + i, null, true); seen.push(r); keep();
+        /* A turn that throws (a page that would not open, a write the emulator refused) is one red turn, said as
+           that, and its phone is closed: the turns after it still run, each on a family and a phone of its own. */
+        let r; try { r = await run('a' + i, null, true); }
+        catch (e) { r = { tag: 'a' + i, up: false, came: false, threw: String(e && (e.stack || e.message) || e).slice(0, 500), line: 'the turn threw: ' + String(e && e.message || e).slice(0, 200) };
+          for (const c of browser.browserContexts()) { if (c !== browser.defaultBrowserContext()) await c.close().catch(() => {}); } }
+        seen.push(r); keep();
         ok(`A (${i + 1} of ${AGAIN}) ` + (FAMILY ? 'a feed the other parent logs: her open phone is up on Today and has the entry' : 'the switch is turned: her open phone is up on Today and draws the bar from before'), r.up && r.came, r.line);
         if (!r.came && r.timeline) tell(`A (${i + 1} of ${AGAIN})`, r.timeline, r.kicks);
       }
