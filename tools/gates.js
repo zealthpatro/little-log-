@@ -344,6 +344,7 @@ const TREE = [
   { name: 'pump-stash',      cmd: ['node', 'tools/pump_stash_check.js', 'url'] },
   { name: 'solids',          cmd: ['node', 'tools/solids_structured_check.js', 'url'] },
   { name: 'csv-import',      cmd: ['node', 'tools/csv_import_check.js', 'url'] },
+  { name: 'csv-import-jan1', cmd: ['node', 'tools/csv_import_check.js', 'url', '--on=2026-01-01'] },   // the same on a New Year's Day, when yesterday is last year's
   { name: 'manifest-shots',  cmd: ['node', 'tools/manifest_shots_check.js', 'url'] },
   { name: 'precon-shared',   cmd: ['node', 'tools/precon_shared_check.js', 'url'] },
   { name: 'preg-proof',      cmd: ['node', 'tools/preg_proof_line_check.js', 'url'] },

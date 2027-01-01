@@ -11301,7 +11301,7 @@ function importShowPlan(text,fileName){
   if(n){
     const ts=plan.take.map(function(e){ return e.time; });
     const a=Math.min.apply(null,ts), z=Math.max.apply(null,ts), yr=new Date(now()).getFullYear();
-    const when=function(t){ const d=new Date(t); return dayLabel(t)+(d.getFullYear()!==yr?(' '+d.getFullYear()):'')+' at '+fmtClock(t); };
+    const when=function(t){ const d=new Date(t), day=dayLabel(t); return day+(d.getFullYear()!==yr && day!=='Yesterday'?(' '+d.getFullYear()):'')+' at '+fmtClock(t); };   // on 1 January, yesterday is last year's and still just yesterday
     span=`<div class="sub" style="margin:10px 0 0">${a===z?('That one is '+escapeHtml(when(a))+'.'):('The earliest is '+escapeHtml(when(a))+'. The latest is '+escapeHtml(when(z))+'.')}</div>`;
   }
   openSheet(`<h2>What Cubby found</h2>
