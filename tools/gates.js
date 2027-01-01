@@ -847,8 +847,15 @@ const EMU_GATES = [
   { name: 'home-way-back-mut', self: ['node', 'test/home-way-back-emulator.test.js', '--self-test'], mut: mutOf('test/home-way-back-emulator.test.js', MUT_APP), mutOnly: true },
   /* try branch only. On 1 January the clean pass of the way back was red once: her open phone had not turned 20 s after the switch.
      The same pass again and again, each with an emulator of its own, so the one that stalls prints where the switch stopped. */
-  ...Array.from({ length: 40 }, (_, i) => ({ name: 'way-back-again-' + String(i + 1).padStart(2, '0'), self: ['node', 'test/home-way-back-emulator.test.js'] })),
-  ...Array.from({ length: 5 }, (_, i) => ({ name: 'way-back-again-mut-' + (i + 1), self: ['node', 'test/home-way-back-emulator.test.js', '--self-test'], mut: mutOf('test/home-way-back-emulator.test.js', MUT_APP), mutOnly: true })),
+  /* Try run 9, this branch only. Row A alone, ten phones a gate, in five kinds (test/home-way-back-emulator.test.js --again): as it is;
+     left alone 3 s before the switch; config/app there before she opens; with the database client's debug lines; nothing of the test
+     between her phone and the database; and, in place of the switch, an entry of the family's (a feed the other parent logs) as her
+     phone comes up, and 0.3 s after it asked for the family's entries. Then the whole run six more times. Each leaves a file of all
+     it saw in the artifacts. */
+  ...[['as-it-is', []], ['settled', ['--settle=3000']], ['exists', ['--exists']], ['sdk-log', ['--sdk-log']], ['bare', ['--bare']],
+    ['family', ['--family']], ['family-300', ['--family', '--at=300']]].flatMap(([kind, flags]) =>
+    Array.from({ length: 4 }, (_, i) => ({ name: 'way-back-turn-' + kind + '-' + (i + 1), self: ['node', 'test/home-way-back-emulator.test.js', '--again=10', '--notes', '--as=' + kind + '-' + (i + 1), ...flags] }))),
+  ...Array.from({ length: 6 }, (_, i) => ({ name: 'way-back-whole-' + (i + 1), self: ['node', 'test/home-way-back-emulator.test.js', '--notes', '--as=whole-' + (i + 1)] })),
   { name: 'close-offline', self: ['node', 'test/close-offline-emulator.test.js'] }, // a pregnancy she closes with no signal stays closed after Cubby closes too: server, her phone, her second phone
   { name: 'close-offline-mut', self: ['node', 'test/close-offline-emulator.test.js', '--self-test'], mut: mutOf('test/close-offline-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'terms-note-emu', self: ['node', 'test/terms-note-emulator.test.js'] }, // closed on one phone, the word about our terms is not said on her other one (real SDK, real rules, real sign-up dates)

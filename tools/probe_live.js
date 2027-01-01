@@ -21,7 +21,9 @@ const DAY0 = new Date(2026, 11, 16, 0, 0, 0, 0).getTime();   // Wednesday 16 Dec
 const clock = (h, m) => DAY0 + h * H + (m || 0) * M;
 const at = (h, m, d) => DAY0 + h * H + (m || 0) * M - (d || 0) * D;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const PX = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==';
+/* The family's photos are stand-ins: three of Cubby's own painted cards, by their path (a photo is a picture's bytes or a
+   path on the app's own address, safeImgSrc in app/index.html). The same files are in the live tree and in the new one. */
+const PHOTOS = { p0: '/app/journey-art/060_baby_first_family_photo.webp', p1: '/app/journey-art/067_baby_my_first_bath.webp', p2: '/app/journey-art/064_baby_first_nap.webp' };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 const BABY = (T) => ({ id: 'b1', name: 'Bo', birth: T - 96 * D, sex: 'M', routines: [], allergies: [], country: 'us', feedType: 'combo' });
@@ -57,6 +59,12 @@ const NOBABY = (T, pregnancy) => Object.assign({ babies: [], activeBabyId: null,
 const expecting = (T) => NOBABY(T, { createdAt: T - 100 * D, lmp: T - 168 * D, dueDate: T + 112 * D, stage: 'pregnant' });   // 24 weeks
 const trying = (T) => NOBABY(T, { id: 'p1', ownerUid: 'local', stage: 'planning', dueDate: null, lmp: T - 10 * D, cycleLen: 28, country: 'us', precon: [], appts: [], moments: [], createdAt: T - 30 * D });
 const loss = (T) => famDay(T, { lossHolding: { at: T - D, by: 'local' } });
+/* Thirty weeks along, Maya's, and she has shared it with Sam (the record tools/carrier_view_check.js stages, with a
+   week of what she logged): on his phone "local" is Sam and the pregnancy is not his. */
+const shared = (T) => NOBABY(T, { id: 'p1', ownerUid: 'uidMaya', stage: 'expecting', country: 'us', dueDate: T + 10 * 7 * D, lmp: T - 30 * 7 * D, cycleLen: 28, periods: [], createdAt: T - 30 * 7 * D,
+  precon: [], careTeam: [], birthPlan: '', bag: [], moments: [], conditions: {}, glucose: [], urine: [], supplements: [], supplementLog: [], nausea: [], glucoseUnit: 'mmol', bornBabyId: null, bp: [], kicks: [], contractions: [], visitQs: [],
+  symptoms: [{ id: 'sy1', at: T - D, kind: 'nausea', note: 'Morning' }], weights: [{ id: 'wt1', at: T - 7 * D, kg: 68.5, unit: 'kg' }],
+  appts: [{ id: 'ap1', week: 31, title: 'Midwife check', note: 'Bring notes', place: 'Hill Surgery', done: false, at: null, when: T + 3 * D, timed: true }] });
 
 const READ = () => {
   const q = (s) => document.querySelector('#scroll ' + s), all = (s) => [...document.querySelectorAll('#scroll ' + s)];
@@ -65,12 +73,14 @@ const READ = () => {
   const nav = document.querySelector('.nav'), bar = nav ? Math.round(nav.getBoundingClientRect().top) : null, plus = box(document.querySelector('.qadd'));
   const tiles = all('.actions .action').map((b) => { const r = box(b), l = b.querySelector('.label'); return { name: ((l || {}).textContent || '').trim(), top: r[1], bottom: r[3], plusOnName: hit(box(l), plus), plusOnTile: hit(r, plus) }; });
   const g = q('.td-greet'), pic = q('.td-scene');
-  return { today: !!document.querySelector('.home-answer'), bar: [...document.querySelectorAll('.nav-btn')].map((e) => e.innerText.trim()).join(' | '), barTop: bar, plus,
-    gear: !!document.querySelector('.topbar [aria-label="settings"]'), greet: g ? g.textContent.replace(/\s+/g, ' ').trim() : '', scene: pic ? pic.getAttribute('src').split('/').pop() : '',
+  const broken = [...document.images].filter((i) => { const r = i.getBoundingClientRect(); return r.width > 8 && r.height > 8 && r.bottom > 0 && r.top < innerHeight && (!i.complete || !i.naturalWidth); }).length;
+  let preg = ''; try { if (state.pregnancy && !state.babies.length) preg = viewerIsCarrier() ? 'carrier' : 'partner'; } catch (e) {}
+  return { broken, today: !!document.querySelector('.home-answer'), bar: [...document.querySelectorAll('.nav-btn')].map((e) => e.innerText.trim()).join(' | '), barTop: bar, plus,
+    gear: !!document.querySelector('.topbar [aria-label="settings"]'), preg, greet: g ? g.textContent.replace(/\s+/g, ' ').trim() : '', scene: pic ? pic.getAttribute('src').split('/').pop() : '',
     tiles, whole: bar == null ? null : tiles.filter((t) => t.bottom <= bar).length, night: document.documentElement.getAttribute('data-theme') || document.documentElement.className || '',
     head: ((document.querySelector('#scroll h1, #scroll h2') || {}).textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80), sheet: ((document.querySelector('#sheet.show h2') || {}).textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60) };
 };
-const says = (r) => [r.bar ? 'bar: ' + r.bar : 'no bar', r.gear ? 'gear' : '',
+const says = (r) => [r.bar ? 'bar: ' + r.bar : 'no bar', r.gear ? 'gear' : '', r.preg ? 'drawn for the ' + (r.preg === 'carrier' ? 'one who is carrying' : 'partner') : '',
   r.tiles.length ? r.whole + ' of ' + r.tiles.length + ' quick-log tiles whole above the bar' + (r.tiles[0] ? ' (' + r.tiles.slice(0, 2).map((t) => t.name + ' ' + t.top + ' to ' + t.bottom).join(', ') + '; bar at ' + r.barTop + ')' : '') : '',
   r.tiles.some((t) => t.plusOnName) ? 'the + lies over the name of ' + r.tiles.filter((t) => t.plusOnName).map((t) => t.name).join(' and ') : '', r.scene ? 'painting' : ''].filter(Boolean).join(' · ');
 
@@ -92,6 +102,7 @@ const inSheet = (t) => `[...document.querySelectorAll('#sheet.show .set-item,#sh
 /* One old button: what she taps on the live app and what opens, what she taps now and what opens. */
 const bar = (id, title, what, live, now) => ({ id, title, what, T: clock(14, 13), state: famDay, sam: true, rows: [{ live, now }] });
 const DAY = { T: clock(14, 13), state: famDay, sam: true };
+const DOWN = "document.getElementById('scroll').scrollTop=640";
 /* What could go at 320 x 568, each drawn on the new Home alone: a picture of a change, not a change. */
 const SHORT = [
   ['as it is', ''],
@@ -105,6 +116,8 @@ const CASES = [
   Object.assign({ id: '2-night-mode', title: 'The same day in night mode', what: '14:13 on a 390 x 844 phone, Night chosen in Settings.', night: true }, DAY),
   { id: '2b-three-am', title: 'Three in the morning, in night mode', what: '03:12 on a 390 x 844 phone, Night chosen in Settings.', T: clock(3, 12), state: fam, night: true },
   { id: '3-caregiver', title: 'The same day on Sam\'s phone', what: '14:13 on a 390 x 844 phone. Sam is a caregiver in the circle: he logs, and changes only what he logged himself. Cubby has no member who can only look.', T: clock(14, 13), state: famSam, caregiver: true },
+  { id: '3b-partner', title: 'A pregnancy shared with Sam, on his phone', what: '14:13 on a 390 x 844 phone. Maya is 30 weeks along and has shared her pregnancy with Sam. This is his phone: the pregnancy is hers, not his. A home the new Home leaves as it is.', T: clock(14, 13), state: shared, partner: true,
+    rows: [{ name: 'As he opens it' }, { name: 'Further down the same page', live: [{ pre: DOWN, label: 'Live (v561)' }], now: [{ pre: DOWN, label: 'New' }] }] },
   { id: '4-same-homes', title: 'Expecting, trying, and the quiet home after a loss', what: '14:13 on a 390 x 844 phone. Three homes the new Home leaves as they are.', T: clock(14, 13),
     rows: [{ name: 'Expecting, 24 weeks', state: expecting }, { name: 'Trying', state: trying }, { name: 'The quiet home, the day after a loss', state: loss }] },
   Object.assign({ id: '5-ipad', title: 'A day on an iPad', what: '14:13 on an 820 x 1180 iPad, held upright.', w: 820, h: 1180 }, DAY),
@@ -161,17 +174,22 @@ const CASES = [
       localStorage.setItem('cubby-seen-local', JSON.stringify(seen));
       localStorage.setItem('cubby-prompts:local', JSON.stringify({ first_log_invite: { done: 1, day: 'answered' } }));
       if (night) localStorage.setItem('cubby-theme:local', 'night');   // Night, as Settings keeps it
-    }, state(T), { tip_getstarted: 1, tip_logguide: 1, home: 1, log: 1, album: 1, health: 1, welcome: 1, install: 1, leftnote: 1, gs: 1, tip_picturedoor: 1 }, { p0: PX, p1: PX, p2: PX }, !!c.night);
+    }, state(T), { tip_getstarted: 1, tip_logguide: 1, home: 1, log: 1, album: 1, health: 1, welcome: 1, install: 1, leftnote: 1, gs: 1, tip_picturedoor: 1 }, PHOTOS, !!c.night);
     await page.reload({ waitUntil: 'networkidle2' });
     await sleep(900);
-    await page.evaluate((sam, caregiver, away) => {
+    await page.evaluate((sam, caregiver, away, partner, photos) => {
       window.LL = window.LL || {};
-      if (caregiver) { LL.role = 'caregiver'; LL.members = { uidMaya: 'owner', local: 'caregiver' }; LL.memberInfo = { uidMaya: { name: 'Maya' }, local: { name: 'Sam' } }; }
+      try { Object.assign(PhotoStore.map, photos); } catch (e) {}   // on the page as well, as tools/album_shots.js does: the boot's own read is not relied on
+      /* Sam's phone, her pregnancy: what the store answers there (app/store-firebase.js), stood in for as tools/carrier_view_check.js does. */
+      if (partner) { LL.role = 'caregiver'; LL.members = { uidMaya: 'owner', local: 'caregiver' }; LL.memberInfo = { uidMaya: { name: 'Maya', relationship: 'Mama Bear' }, local: { name: 'Sam', relationship: 'Papa Bear' } };
+        LL.pregIsOwner = function () { var p = state.pregnancy; return !p || !p.ownerUid || p.ownerUid === 'local'; }; LL.matIsOwner = LL.pregIsOwner; LL.matCanRead = function () { return true; };
+        LL.pregJourneyShared = function () { return ['local']; }; LL.preconCanWrite = function () { return true; }; }
+      else if (caregiver) { LL.role = 'caregiver'; LL.members = { uidMaya: 'owner', local: 'caregiver' }; LL.memberInfo = { uidMaya: { name: 'Maya' }, local: { name: 'Sam' } }; }
       else { LL.members = sam ? { local: 'owner', uidSam: 'caregiver' } : { local: 'owner' }; LL.memberInfo = { uidSam: { name: 'Sam' }, local: { name: 'Maya' } }; }
       if (sam) _awaySince = away;
       try { window.CubbyToday.land(); } catch (e) {}
       render();
-    }, !!c.sam, !!c.caregiver, T - 3 * H);
+    }, !!c.sam, !!c.caregiver, T - 3 * H, !!c.partner, PHOTOS);
     try { await page.evaluate(() => document.fonts.ready.then(() => 1)); } catch (e) {}
     await sleep(500);
     return page;
@@ -187,14 +205,18 @@ const CASES = [
         if (A.width !== B.width || A.height !== B.height) return { sizes: [A.width, A.height, B.width, B.height] };
         const c = document.createElement('canvas'); c.width = A.width; c.height = A.height; const x = c.getContext('2d', { willReadFrequently: true });
         x.drawImage(A, 0, 0); const da = x.getImageData(0, 0, c.width, c.height).data; x.clearRect(0, 0, c.width, c.height); x.drawImage(B, 0, 0); const db = x.getImageData(0, 0, c.width, c.height).data;
-        let n = 0, top = -1, bottom = -1;
-        for (let i = 0; i < da.length; i += 4) if (da[i] !== db[i] || da[i + 1] !== db[i + 1] || da[i + 2] !== db[i + 2]) { n++; const y = Math.floor(i / 4 / c.width); if (top < 0) top = y; bottom = y; }
-        return { n, of: c.width * c.height, top, bottom, high: c.height };
+        let n = 0, seen = 0, most = 0, top = -1, bottom = -1;   // seen: off by more than 32 of 255 in a colour; less is how the browser smooths an edge, and is not read as a difference
+        for (let i = 0; i < da.length; i += 4) { const d = Math.max(Math.abs(da[i] - db[i]), Math.abs(da[i + 1] - db[i + 1]), Math.abs(da[i + 2] - db[i + 2])); if (!d) continue; n++; if (d > most) most = d;
+          if (d > 32) { seen++; const y = Math.floor(i / 4 / c.width); if (top < 0) top = y; bottom = y; } }
+        return { n, seen, most, of: c.width * c.height, top, bottom, high: c.height };
       }, url(a), url(b));
     } catch (e) { return { failed: String(e && e.message).slice(0, 120) }; }
   };
+  const pct = (n, of) => (n / of * 100).toFixed(n / of < 0.001 ? 3 : 1) + '%';
   const differs = (d) => !d ? '' : d.failed ? 'the two pictures were not compared: ' + d.failed : d.sizes ? 'the two pictures are not the same size' : d.n === 0 ? 'The two pictures are the same, pixel for pixel.'
-    : 'The two pictures differ in ' + (d.n / d.of * 100).toFixed(d.n / d.of < 0.001 ? 3 : 1) + '% of their pixels, between ' + Math.round(d.top / d.high * 100) + '% and ' + Math.round(d.bottom / d.high * 100) + '% of the way down.';
+    : d.seen === 0 ? 'The two pictures show the same thing: ' + pct(d.n, d.of) + ' of their pixels are a shade off, none by more than ' + d.most + ' of 255 in a colour (the edges of letters and lines, smoothed differently).'
+    : 'The two pictures differ to the eye in ' + pct(d.seen, d.of) + ' of their pixels, between ' + Math.round(d.top / d.high * 100) + '% and ' + Math.round(d.bottom / d.high * 100) + '% of the way down'
+      + (d.n > d.seen ? '; another ' + pct(d.n - d.seen, d.of) + ' are a shade off (32 of 255 in a colour at most).' : '.');
 
   for (const c of CASES) {
     const entry = { id: c.id, title: c.title, what: c.what, phone: (c.w || 390) + ' x ' + (c.h || 844), rows: [] };
@@ -207,7 +229,9 @@ const CASES = [
         try {
           page = await open(base, c, r.state || c.state);
           const shoot = async (label) => {
+            await page.evaluate(() => Promise.race([Promise.all([...document.images].map((i) => i.complete ? 1 : new Promise((r) => { i.addEventListener('load', r); i.addEventListener('error', r); }))), new Promise((r) => setTimeout(r, 4000))]).then(() => 1)).catch(() => 0);
             const x = await page.evaluate(READ), file = c.id + '-' + (++k) + '-' + side + '.png';
+            if (x.broken) out.errors.push(c.id + ' ' + (r.name || '') + ' ' + side + ' "' + label + '": ' + x.broken + ' picture(s) on the screen did not load');
             await page.screenshot({ path: path.join(OUT, file) });
             row.shots.push(Object.assign({ side, label, file, says: says(x) }, x));
           };
@@ -243,9 +267,10 @@ const CASES = [
       const fig = (s) => '<figure><figcaption>' + esc(s.label) + '</figcaption><img width="' + w + '" height="' + h + '" src="data:image/png;base64,' + fs.readFileSync(path.join(OUT, s.file)).toString('base64') + '"><p>' + esc(s.says) + '</p></figure>';
       await page.setContent('<!doctype html><meta charset="utf-8"><style>body{margin:0;padding:28px 32px 32px;background:#f6f1e9;color:#2b2622;font:15px/1.4 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif}'
         + 'h1{font-size:20px;margin:0 0 4px}.what{margin:0 0 18px;color:#6b625a}h2{font-size:16px;margin:26px 0 10px}.row{display:flex;gap:28px;align-items:flex-start}figure{margin:0;width:' + w + 'px}'
-        + 'figcaption{font-weight:600;margin:0 0 8px}img{display:block;border-radius:18px;box-shadow:0 0 0 1px rgba(43,38,34,.14)}figure p{margin:8px 0 0;font-size:12.5px;color:#6b625a}.note{margin:12px 0 0;font-weight:600}</style>'
+        + 'figcaption{font-weight:600;margin:0 0 8px}img{display:block;border-radius:18px;box-shadow:0 0 0 1px rgba(43,38,34,.14)}figure p{margin:8px 0 0;font-size:12.5px;color:#6b625a}.note{margin:12px 0 0;font-weight:600}.foot{margin:26px 0 0;font-size:12.5px;color:#6b625a}</style>'
         + '<h1>' + esc(c.title) + '</h1><p class="what">' + esc(c.what) + '</p>'
-        + entry.rows.map((r) => (r.name ? '<h2>' + esc(r.name) + '</h2>' : '') + '<div class="row">' + r.shots.map(fig).join('') + '</div>' + (r.note ? '<p class="note">' + esc(r.note) + '</p>' : '')).join(''), { waitUntil: 'load' });
+        + entry.rows.map((r) => (r.name ? '<h2>' + esc(r.name) + '</h2>' : '') + '<div class="row">' + r.shots.map(fig).join('') + '</div>' + (r.note ? '<p class="note">' + esc(r.note) + '</p>' : '')).join('')
+        + '<p class="foot">The family is made up: Bo, Maya and Sam. Their photos are stand-ins, three of Cubby\'s own painted cards.</p>', { waitUntil: 'load' });
       await sleep(200);
       await page.screenshot({ path: path.join(OUT, c.id + '.png'), fullPage: true });
       await page.close();
