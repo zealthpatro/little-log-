@@ -140,8 +140,11 @@ const overhear = async (P, port) => {
     if (!/^listen up/.test(P.__what[e.requestId])) return;
     const t = Date.now(), id = e.requestId, read = (body) => { const says = upSays(body); if (!says.length) return; P.__net.push({ t, ev: 'asked', id, what: P.__what[id], says: says.join('; ') });
       if (P.__onAsk) { try { P.__onAsk(says, t); } catch (err) {} } };
+    // The body as the browser hands it over: as words, as pieces in base64, or on asking (then in base64 when it says so).
+    const un = (b) => Buffer.from(String(b || ''), 'base64').toString('utf8'), parts = e.request.postDataEntries;
     if (typeof e.request.postData === 'string') read(e.request.postData);
-    else if (e.request.hasPostData) cdp.send('Network.getRequestPostData', { requestId: id }).then((r) => read(r && r.postData), () => {});
+    else if (Array.isArray(parts) && parts.length) read(parts.map((x) => un(x && x.bytes)).join(''));
+    else if (e.request.hasPostData) cdp.send('Network.getRequestPostData', { requestId: id }).then((r) => read(r && (r.base64Encoded ? un(r.postData) : r.postData)), () => {});
   });
   cdp.on('Network.responseReceived', (e) => {
     const id = e.requestId; if (!P.__what[id]) return; note(id, 'answered', { status: e.response && e.response.status });
