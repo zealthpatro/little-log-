@@ -412,6 +412,7 @@ const TREE = [
   { name: 'stack',          cmd: ['node', 'tools/stack_check.js', 'url'] },
   { name: 'probe-today',    cmd: ['node', 'tools/probe_today.js', 'url'] },   // try branch only: measures, asserts nothing
   { name: 'probe-pairs',    cmd: ['node', 'tools/probe_pairs.js', 'url'] },   // try branch only: before and after for the founder's list, asserts nothing
+  { name: 'probe-live',     cmd: ['node', 'tools/probe_live.js', 'url'] },    // try branch only: the live Home (main, v561) beside the new one, asserts nothing
   { name: 'pad',            cmd: ['node', 'tools/pad_audit.js', 'url'] },
   { name: 'recently-deleted-purge', cmd: ['node', 'test/recently-deleted-purge.test.js'] }, // removing and clearing photos: who may delete what, and what waits in Recently deleted
   { name: 'blob-clobber',   cmd: ['node', 'test/blob-clobber.test.js'] },
@@ -843,6 +844,10 @@ const EMU_GATES = [
   { name: 'links-tidy-mut', self: ['node', 'test/links-tidy-emulator.test.js', '--self-test'], mut: mutOf('test/links-tidy-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'home-way-back', self: ['node', 'test/home-way-back-emulator.test.js'] }, // config/app switches Today and its bar off again: a signed-in phone may read it, an open phone turns, one with no connection keeps what it had (real client, real rules)
   { name: 'home-way-back-mut', self: ['node', 'test/home-way-back-emulator.test.js', '--self-test'], mut: mutOf('test/home-way-back-emulator.test.js', MUT_APP), mutOnly: true },
+  /* try branch only. On 1 January the clean pass of the way back was red once: her open phone had not turned 20 s after the switch.
+     The same pass again and again, each with an emulator of its own, so the one that stalls prints where the switch stopped. */
+  ...Array.from({ length: 40 }, (_, i) => ({ name: 'way-back-again-' + String(i + 1).padStart(2, '0'), self: ['node', 'test/home-way-back-emulator.test.js'] })),
+  ...Array.from({ length: 5 }, (_, i) => ({ name: 'way-back-again-mut-' + (i + 1), self: ['node', 'test/home-way-back-emulator.test.js', '--self-test'], mut: mutOf('test/home-way-back-emulator.test.js', MUT_APP), mutOnly: true })),
   { name: 'close-offline', self: ['node', 'test/close-offline-emulator.test.js'] }, // a pregnancy she closes with no signal stays closed after Cubby closes too: server, her phone, her second phone
   { name: 'close-offline-mut', self: ['node', 'test/close-offline-emulator.test.js', '--self-test'], mut: mutOf('test/close-offline-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'terms-note-emu', self: ['node', 'test/terms-note-emulator.test.js'] }, // closed on one phone, the word about our terms is not said on her other one (real SDK, real rules, real sign-up dates)
