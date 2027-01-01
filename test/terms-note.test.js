@@ -211,7 +211,8 @@ const MUTANTS = [
   ['it is said while she is held after a loss', " || myLossHolding()) return '';", ") return '';", /^G baby, after a loss: nothing/],
   ['it is spent while she is held', " || myLossHolding()) return '';", ") return ''; if(myLossHolding()){ markSeen('terms_'+TERMS_EDITION); return ''; }", /^G baby, after a loss: it comes/],
   ['it stands above the week', '<div class="greeting">${pregGreeting()}</div>', '<div class="greeting">${pregGreeting()}</div>${termsNote()}', /^P pregnancy/],
-  ['on Today it stands above the quick logs', "top:slot('top'), quick:quickBlock,", "top:slot('top'), quick:termsNote()+quickBlock,", /^P baby/],
+  // Moved, not printed twice: one note on the page, so row P is red by what moved under it and not by the count of notes.
+  ['on Today it stands above the quick logs', "top:slot('top'), quick:quickBlock,", "top:slot('top'), quick:(()=>{ const t=w.terms; w.terms=''; return t; })()+quickBlock,", /^P baby/],
   ['Close answers for whoever is signed in', 'if(u && _termsAsk===u.uid){', 'if(u){', /^U closed/],
   ['the link opens over the app', "a.href='/terms/'; a.target='_blank';", "a.href='/terms/';", /^F Read them/]
 ];
