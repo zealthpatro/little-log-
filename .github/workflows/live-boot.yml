@@ -65,7 +65,7 @@ jobs:
       - name: The check can go red (staged boot crashes against this commit)
         id: selftest
         run: node tools/live_boot_check.js --self-test-browser --proven=proven-engines.txt
-      # What ships is the built copy. Until 29 Dec 2026 nothing opened it in WebKit before a merge, only after.
+      # The built copy is what ships, so it is opened here before a merge.
       - name: The built site opens in WebKit, fresh and after an update
         if: github.event_name == 'pull_request'
         run: node tools/built_boot_check.js

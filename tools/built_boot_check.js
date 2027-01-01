@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 /* Does the BUILT site open in the iPhone's engine, before a merge?
  *
- * What ships is .site-build/ (tools/build_site.js), and live-boot.yml opened it only after the deploy. On 29 Dec 2026
- * the first built release (v561) was live when the iPhone app showed a blank cream screen on an overloaded Mac.
- * The build was innocent, but no check before the merge could say so, and the site was rolled back for half an hour.
+ * What ships is .site-build/ (tools/build_site.js), so that copy is opened, with the Content-Security-Policy its own
+ * _headers gives.
  *
- * This builds this tree and the version it replaces (HEAD^1 on a PR's merge commit, else origin/main), serves them
+ * It builds this tree and the version it replaces (HEAD^1 on a PR's merge commit, else origin/main), serves them
  * in turn on ONE address, and opens /app/ in WebKit at 390 px, as a stranger:
  *   fresh     the new build, first and second open in one browser profile
  *   update    the old build, then the new one on the same address, two opens; the second must BE the new one
@@ -74,9 +73,18 @@ function setCache(dir, name) {
   fs.writeFileSync(f, t);
 }
 
+/* The build's own policy, less upgrade-insecure-requests: production is https already, and here, on a plain local address,
+   WebKit would ask for every script over https and get none. */
+function policyOf(dir) {
+  const csp = (/^\s+Content-Security-Policy:\s*(.+)$/m.exec(fs.readFileSync(path.join(dir, '_headers'), 'utf8')) || [])[1] || '';
+  const kept = csp.split(';').map((x) => x.trim()).filter((x) => x && x !== 'upgrade-insecure-requests').join('; ');
+  if (!/script-src/.test(kept)) throw new Error('no script-src in ' + dir + '/_headers');
+  return kept;
+}
+
 /* ---------- one address, whichever build is up ---------- */
 function site() {
-  const up = { dir: null, name: null, edit: null };
+  const up = { dir: null, name: null, edit: null, csp: '' };
   const srv = http.createServer((req, res) => {
     const p = decodeURIComponent((req.url || '/').split('?')[0]);
     if (p.startsWith('/api/')) { const usage = p.startsWith('/api/usage'); res.writeHead(usage ? 200 : 204, usage ? { 'content-type': 'application/json' } : {}); res.end(usage ? '{"mode":"off"}' : ''); return; }
@@ -87,7 +95,7 @@ function site() {
       if (err) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('404'); return; }
       /* Which build a page is from, said after </html>, where it changes nothing the page does. */
       if (p === '/app/') { const s = data.toString('utf8'); data = Buffer.from((up.edit ? up.edit(s) : s) + '<!--boot:' + up.name + '-->'); }
-      res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'public, max-age=0, must-revalidate' }); res.end(data);
+      res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'public, max-age=0, must-revalidate', 'content-security-policy': up.csp }); res.end(data);
     });
   });
   return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => resolve({ up, close: () => srv.close(), url: 'http://127.0.0.1:' + srv.address().port })));
@@ -139,7 +147,7 @@ async function open(ctx, url, at, { want, waitCache, shots } = {}) {
   await page.close();
   return o;
 }
-async function run(pw, engine, s, b, { edit = null, halves = ['fresh', 'update'], shots } = {}) {
+async function run(pw, engine, s, b, { edit = null, csp = null, halves = ['fresh', 'update'], shots } = {}) {
   const opens = [];
   for (const half of halves) {
     let br; try { br = await pw[engine].launch({ headless: true }); } catch (e) { opens.push({ at: engine + ' ' + half, launchError: String(e.message || e).split('\n')[0] }); continue; }
@@ -148,10 +156,10 @@ async function run(pw, engine, s, b, { edit = null, halves = ['fresh', 'update']
       await ctx.addInitScript(LISTEN);
       const at = (t) => engine + ' ' + half + ', ' + t;
       if (half === 'update') {
-        Object.assign(s.up, { dir: b.old, name: 'old', edit: null });
+        Object.assign(s.up, { dir: b.old, name: 'old', edit: null, csp: policyOf(b.old) });
         opens.push(await open(ctx, s.url, at('the old version'), { want: 'old', waitCache: b.oldCache, shots }));
       }
-      Object.assign(s.up, { dir: b.new, name: 'new', edit });
+      Object.assign(s.up, { dir: b.new, name: 'new', edit, csp: csp ? csp(policyOf(b.new)) : policyOf(b.new) });
       /* A saved old copy may answer the first open after an update: that is how the app starts without a wait. */
       opens.push(await open(ctx, s.url, at('first open'), { want: half === 'fresh' ? 'new' : undefined, waitCache: b.newCache, shots }));
       opens.push(await open(ctx, s.url, at('second open'), { want: 'new', shots }));
@@ -161,12 +169,14 @@ async function run(pw, engine, s, b, { edit = null, halves = ['fresh', 'update']
 }
 const line = (o) => '  ' + (judge([o]).length ? 'FAIL' : 'ok  ') + ' ' + o.at + ': ' + (o.launchError || (o.reached ? 'sign-in' : 'NO sign-in') + ', ' + o.drawn + '% drawn, ' + o.errors.length + ' uncaught, the ' + o.which + ' version' + (o.sw ? ', ' + o.sw : ''));
 
-/* Three broken builds, each blank in its own way. The first is what a page cut short looks like; in the second the
-   sign-in is on the page and only the picture can tell; the third throws. */
+/* Four broken builds. The first is what a page cut short looks like; in the second the
+   sign-in is on the page and only the picture can tell; the third throws;
+   the fourth has a policy that refuses the app's own inline scripts, which only a browser that is sent it can notice. */
 const BROKEN = [
   ['an empty page', (s) => s.replace(/<body[\s\S]*$/, '<body></body></html>'), /never on the page/],
   ['a cream sheet over a page that is all there', (s) => s.replace('</head>', '<style>html::after{content:"";position:fixed;inset:0;background:#f7f2e6;z-index:2147483647;pointer-events:none}</style></head>'), /a blank screen/],
   ['a script that throws', (s) => s.replace('</head>', "<script>throw new Error('cubby-staged-build-crash')</script></head>"), /uncaught .*cubby-staged-build-crash/],
+  ['a policy that refuses the app\'s inline scripts', null, /never on the page/, (p) => p.replace(" 'unsafe-inline'", '')],
 ];
 
 async function main(a) {
@@ -184,10 +194,10 @@ async function main(a) {
     const opens = await run(pw, engine, s, b, { shots }); opens.forEach((o) => console.log(line(o)));
     const why = judge(opens); why.forEach((w) => console.log('    - ' + w)); bad += why.length;
     console.log('\nthe same check on builds broken on purpose\n');
-    for (const [name, edit, re] of BROKEN) {
-      const before = fs.readFileSync(path.join(b.new, 'app', 'index.html'), 'utf8');
-      if (edit(before) === before) { bad++; console.log('  FAIL ' + name + ': the plant does not apply'); continue; }
-      const got = await run(pw, engine, s, b, { edit, shots: shots && path.join(shots, 'broken') });
+    for (const [name, edit, re, csp] of BROKEN) {
+      const before = csp ? policyOf(b.new) : fs.readFileSync(path.join(b.new, 'app', 'index.html'), 'utf8');
+      if ((csp || edit)(before) === before) { bad++; console.log('  FAIL ' + name + ': the plant does not apply'); continue; }
+      const got = await run(pw, engine, s, b, { edit, csp, shots: shots && path.join(shots, 'broken') });
       const w = judge(got), last = ['fresh', 'update'].filter((h) => !w.some((x) => x.startsWith(engine + ' ' + h + ', second open') && re.test(x)));
       const clean = judge(got.filter((o) => /the old version/.test(o.at)));   // the companion: the page before it was well
       if (last.length || clean.length) bad++;
