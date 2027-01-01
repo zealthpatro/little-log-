@@ -164,7 +164,7 @@ const overhear = async (P, port) => {
 const late = [], lateNear = [];
 const seen = [];   // every turn of the switch that was read, for the notes
 const tell = (row, tl, k) => { const c = (k || {}).came || {};
-  late.push(`${row}: freed by ${c.by || '?'}, ${c.after} ms after the write; ${JSON.stringify(k)}`);
+  late.push(`${row}: freed by ${c.by || '?'}, ${c.after} ms after the write${k && k.clientSaidOld ? '; its client said: ' + k.clientSaidOld : ''}; ${JSON.stringify(Object.assign({}, k, { came: undefined, clientSaidOld: undefined }))}`);
   if (!lateNear.length) lateNear.push(...tl.filter((l) => { const n = parseInt(l, 10); return n >= -60 && n <= 900; }).slice(0, 9).map((l) => '  ' + l)); };
 // The notes: written after every turn of --again, so a run that is stopped for its time still leaves what it saw.
 const NOTE_FILE = NOTES ? path.join(NOTES, `${AS}-${Date.now()}-${process.pid}.json`) : '';
@@ -195,7 +195,7 @@ const keep = () => { if (!NOTES) return ''; try { fs.mkdirSync(NOTES, { recursiv
       const P = await ctx.newPage(); P.__down = !!down; P.__errs = []; P.__refused = 0; P.__net = []; P.__what = {}; P.__sdk = [];
       P.on('pageerror', (e) => P.__errs.push(String(e.message).slice(0, 200)));
       if (SDK_LOG) P.on('console', (m) => { const s = m.text(); if (s.indexOf('@firebase/firestore') < 0) return;
-        P.__sdk.push({ t: Date.now(), s: s.replace(/^\[[^\]]*\]\s*@firebase\/firestore:\s*(Firestore \([^)]*\):\s*)?/, '').slice(0, 260) }); if (P.__sdk.length > 8000) P.__sdk.splice(0, 3000); });
+        P.__sdk.push({ t: Date.now(), s: s.replace(/^\[[^\]]*\]\s*@firebase\/firestore:\s*(Firestore \([^)]*\):\s*)?/, '').slice(0, 420) }); if (P.__sdk.length > 8000) P.__sdk.splice(0, 3000); });
       // What went between this phone and the database, and when: kept for the lines under rows A and B (overhear, above).
       if (!BARE) { await overhear(P, FS_PORT); await P.setRequestInterception(true); }
       await P.setBypassServiceWorker(true);   // a second open would be answered from the app's cache, not with the copy a row hands it
@@ -364,9 +364,13 @@ const keep = () => { if (!NOTES) return ''; try { fs.mkdirSync(NOTES, { recursiv
       else t = await trail(P);
       const rec = { tag, up, came, took, switched: s, cfg: t.x.cfg, bar: t.x.bar, net: P.__net, errs: P.__errs,
         line: BARE ? 'nothing of this file in between: her bar ' + (came ? 'had turned ' + took + ' ms after the write was sent (looked at every 150 ms)' : 'did not turn in 20 s') : t.line };
-      if (SDK_LOG) rec.sdk = P.__sdk.filter((e) => e.t > s.t0 - 4000 && e.t < s.t0 + 6000);
+      /* With its debug lines: the client says so itself when it takes a document's news for older than what it
+         holds and drops it ("Ignoring outdated watch update"). The first such line after the write, if there is one. */
+      if (SDK_LOG) { rec.sdk = P.__sdk.filter((e) => e.t > s.t0 - 4000 && e.t < s.t0 + 6000);
+        rec.saidOld = (P.__sdk.find((e) => e.t >= s.t0 - 100 && /Ignoring outdated watch update/.test(e.s)) || {}).s || null; }
       if (!came) { rec.timeline = await timeline(P, -1500, 3000);
         rec.kicks = await kicks(P, FAMILY ? { path: 'households/' + HH + '/events/' + eid, turned: async (ms) => !!(await has(P, ms)), other: () => write('config/app', { rollout: { homeAnswer: 'all' } }), again: () => feed(eid + 'b', Date.now()) } : forSwitch(P, OLD));
+        if (SDK_LOG) rec.kicks.clientSaidOld = rec.saidOld ? rec.saidOld.slice(0, 160) : 'no such line';
         rec.end = await P.evaluate(() => ({ cfg: window.__cfg || [], fam: window.__fam || [] })).catch(() => null); }
       await P.browserContext().close(); await turn(null);
       return rec;
