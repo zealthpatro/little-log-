@@ -167,17 +167,58 @@ function selfTest() {
   ok('the launch picture against a blank screen is not the same', !same(bearOnly([0, 0, 0]), blank).same);
   const twoFiles = (x, y) => { const d = require('os').tmpdir(), f1 = require('path').join(d, 'sp-a-' + process.pid + '.png'), f2 = require('path').join(d, 'sp-b-' + process.pid + '.png'); fs.writeFileSync(f1, x); fs.writeFileSync(f2, y); const r2 = require('child_process').spawnSync(process.execPath, [__filename, '--same', f1, f2], { encoding: 'utf8' }); fs.unlinkSync(f1); fs.unlinkSync(f2); return r2; };
   ok('--same exits 1 for the same picture and 0 for two that differ', twoFiles(bearOnly([0, 0, 0]), bearOnly([0, 0, 0])).status === 1 && twoFiles(bearOnly([0, 0, 0]), page).status === 0);
+  /* The loop and the verdict are RUN here, with stand-ins for xcrun, sysctl, sleep and curl on the PATH and pictures made
+     above, so what the script does on a page, a blank screen, a stuck app, a missing picture and a dead app is seen, not
+     read. The loop runs under set -e, where a command answering 1 ends the script without a word unless it is guarded. */
+  const os = require('os'), pathMod = require('path'), cp = require('child_process');
+  const LOOP = pathMod.join(__dirname, 'ios_launch_smoke_loop.sh');
+  function runSmoke(kase, loopText) {
+    const d = fs.mkdtempSync(pathMod.join(os.tmpdir(), 'smoke-run-')), bin = pathMod.join(d, 'bin'), pics = pathMod.join(d, 'pics');
+    fs.mkdirSync(bin); fs.mkdirSync(pics); fs.mkdirSync(pathMod.join(d, 'out')); fs.mkdirSync(pathMod.join(d, 'reports'));
+    fs.writeFileSync(pathMod.join(pics, 'bear.png'), bearOnly([0, 0, 0])); fs.writeFileSync(pathMod.join(pics, 'page.png'), page); fs.writeFileSync(pathMod.join(pics, 'blank.png'), blank);
+    const stub = (name, body) => { fs.writeFileSync(pathMod.join(bin, name), '#!/bin/bash\n' + body + '\n', { mode: 0o755 }); };
+    stub('sysctl', 'echo "{ ${STUB_LOAD:-1.00} 1.00 1.00 }"'); stub('sleep', 'exit 0'); stub('curl', 'exit 1');
+    stub('xcrun', `case "$2" in
+  io) f="$5"; case "$(basename "$f")" in first-frame.png) cp "${pics}/bear.png" "$f" ;; *) case "$STUB_CASE" in
+        page) cp "${pics}/page.png" "$f" ;; blank) cp "${pics}/blank.png" "$f" ;; stuck) cp "${pics}/bear.png" "$f" ;; dead) cp "${pics}/page.png" "$f" ;; *) exit 1 ;; esac ;; esac ;;
+  spawn) [ "$STUB_CASE" = dead ] || printf '123\\t0\\tUIKitApplication:com.littlecubby.app[0x1]\\n' ;;
+esac
+exit 0`);
+    const loop = pathMod.join(d, 'loop.sh'); fs.writeFileSync(loop, loopText);
+    const h = pathMod.join(d, 'harness.sh');
+    fs.writeFileSync(h, `set -euo pipefail
+export PATH="${bin}:$PATH"; export STUB_CASE="${kase === 'busy' ? 'page' : kase}" STUB_LOAD="${kase === 'busy' ? '50.00' : '1.00'}"
+ROOT="${pathMod.dirname(__dirname)}"; UDID=SIM; BUNDLE=com.littlecubby.app; OUT_DIR="${d}/out"; SHOTS=(1 2 3); LAST=3; PREV=2
+URL=http://stub/; LOAD_MAX=10; LOAD_WAIT=0; LOAD_CEIL=30; REPORTS="${d}/reports"; RUNTIME=iOS-stub; MARK="$OUT_DIR/.launched"; touch "$MARK"
+. "${loop}"
+smoke_main
+`);
+    const r = cp.spawnSync('bash', [h], { encoding: 'utf8', timeout: 60000 });
+    fs.rmSync(d, { recursive: true, force: true });
+    return { status: r.status, out: (r.stdout || '') + (r.stderr || '') };
+  }
+  const loopText = fs.readFileSync(LOOP, 'utf8');
+  const exp = { page: [0, /alive after 3s on both starts/], blank: [1, /BLANK SCREEN/], stuck: [1, /STILL ON THE LAUNCH PICTURE/], nopicture: [1, /could not be read or taken/], busy: [75, /Mac too busy, no verdict/], dead: [1, /did not stay running/] };
+  for (const [k, [code, re]] of Object.entries(exp)) {
+    const r = runSmoke(k, loopText);
+    ok('run: ' + k + ' ends in exit ' + code + ' and says so', r.status === code && re.test(r.out), 'exit ' + r.status + ': ' + r.out.slice(-300));
+  }
+  const guardLine = '|| R=$?';
+  ok('the launch-picture compare is guarded against set -e', loopText.includes(guardLine));
+  const unguarded = runSmoke('stuck', loopText.split(guardLine).join('; R=$?'));
+  ok('  (and unguarded, a stuck app ends the script with no line: the run row goes red)', !(unguarded.status === 1 && exp.stuck[1].test(unguarded.out)), 'the unguarded script still said it');
+  const noCp = runSmoke('nopicture', loopText.split('if [ -s "$F" ]; then cp "$F" "$OUT_DIR/launch.png"; fi').join('cp "$F" "$OUT_DIR/launch.png"'));
+  ok('  (and an unguarded cp of a missing picture ends the script with no line)', !(noCp.status === 1 && exp.nopicture[1].test(noCp.out)), 'the unguarded script still said it');
   /* The smoke script keeps asking. Each rule is a matcher over the script's text, and each is shown to go red on a
      copy of the script with one fixed edit made to it (from -> to), so a rule that cannot fail is itself a failure. */
   const SMOKE = require('path').join(__dirname, 'ios_launch_smoke.sh');
-  const sh = fs.readFileSync(SMOKE, 'utf8');
-  const parses = require('child_process').spawnSync('bash', ['-n', SMOKE], { encoding: 'utf8' });
-  ok('tools/ios_launch_smoke.sh parses', parses.status === 0, parses.stderr);
+  const sh = fs.readFileSync(SMOKE, 'utf8') + '\n' + fs.readFileSync(LOOP, 'utf8');
+  for (const f of [SMOKE, LOOP]) { const parses = cp.spawnSync('bash', ['-n', f], { encoding: 'utf8' }); ok(require('path').basename(f) + ' parses', parses.status === 0, parses.stderr); }
   const rules = [
     ['each picture is judged with screen_plain.js', /node "\$ROOT\/tools\/screen_plain\.js" "\$F"/, ['screen_plain.js" "$F"', 'screen_plain.js" "/dev/null"']],
-    ['a blank screen ends in exit 1', /BLANK SCREEN[\s\S]*exit 1\n$/, ['\nexit 1\n', '\nexit 0\n']],
+    ['a blank screen ends in exit 1', /BLANK SCREEN[\s\S]*exit 1\n\}\n$/, ['  exit 1\n}', '  exit 0\n}']],
     ['a Mac that stays too busy ends in exit 75, its own code', /too_busy\(\) \{[^\n]*exit 75/, ['exit 75; }', 'exit 0; }']],
-    ['it waits for the load before each start', /for START in 1 2; do\n  wait_quiet/, ['do\n  wait_quiet', 'do\n  true']],
+    ['it waits for the load before each start', /for START in 1 2; do\n    wait_quiet/, ['do\n    wait_quiet', 'do\n    true']],
     ['a picture taken above the load ceiling gives no verdict', /\[ -n "\$BUSY" \] && too_busy/, ['[ -n "$BUSY" ] && too_busy', '[ -n "$BUSY" ] && true']],
     ['a crash report found while busy is named in that line', /too_busy "the load went above[^\n]*\$CRASH/, ['${CRASH:+; a crash report was found: $CRASH}', '']],
     ['the app is judged gone or not at the last picture of every start', /\[ "\$T" -eq "\$LAST" \][\s\S]*DEAD="\$DEAD \$START"/, ['DEAD="$DEAD $START"', 'true']],
