@@ -522,6 +522,7 @@ const TREE = [
   /* "We've updated our terms": once, for whoever was here before; and the note's date is the date on terms/. */
   { name: 'terms-note',     cmd: ['node', 'test/terms-note.test.js', 'url'] },
   { name: 'terms-note-before', cmd: ['node', 'test/terms-note.test.js', 'url', '--home-before'] }, // the same, on the Home from before (test/helpers/home-before.js)
+  { name: 'terms-note-march', cmd: ['node', 'test/terms-note.test.js', 'url', '--on=2027-03-15'] }, // the same with the phones on 15 March 2027: a baby seeded 60 days old is two months to the day around February, and his month card took the note's place
   { name: 'terms-note-mut', cmd: ['node', 'test/terms-note.test.js', 'url', '--self-test'], mut: mutOf('test/terms-note.test.js', MUT_APP, 'terms/index.html', 'privacy/index.html'), mutOnly: true },
   /* "The default config renders the same home as before, and a locked widget survives any config" (ADR-001 item 5,
      step C; steps A and B are tools/config_check.js and the markers in renderHome). 16 fictional households boot in a
