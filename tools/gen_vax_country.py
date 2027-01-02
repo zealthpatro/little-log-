@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# The pages have since been edited by hand (language links among others) and running this overwrites those edits: write to a copy and carry over only what you changed.
 """Generate static vaccine-schedule country pages from the in-app VAX_SCHEDULES data.
 
 Mirrors the proven /vaccination-schedule/us/ template (MedicalWebPage + FAQPage +
@@ -71,8 +72,11 @@ def esc(s):
 
 def parse_age(label):
     """Return (attr_name, value, display) from a schedule age label."""
-    low = label.lower()
     disp = re.sub(r"\s*\([^)]*\)", "", label).strip()  # drop parenthetical notes for the Age cell
+    low = disp.lower()  # the age counted is the one named, never a number inside a note: "2 months (from 6 weeks)" is 2 months
+    earliest = re.search(r"\(from [^)]*\)", label)
+    if earliest:
+        disp += " " + earliest.group(0)  # the earliest age is worth showing, as the app does
     if "birth" in low:
         return "data-months", "0", "Birth"
     m = re.search(r"(\d+)\s*weeks?", low)
@@ -100,7 +104,8 @@ def build_rows(doses):
         g = groups[k]
         attr, val, disp = parse_age(g["label"])
         vacc = ", ".join(g["names"])
-        rows.append(f'      <tr {attr}="{val}"><td class="age">{esc(disp)}</td><td>{esc(vacc)}</td><td class="when"></td></tr>')
+        age = re.sub(r" (\(from .*\))$", r" <small>\1</small>", esc(disp))
+        rows.append(f'      <tr {attr}="{val}"><td class="age">{age}</td><td>{esc(vacc)}</td><td class="when"></td></tr>')
     return order, groups, "\n".join(rows)
 
 
@@ -166,9 +171,7 @@ def page(code):
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://little-cubby.com/og/cubby-home.png">
 <link rel="icon" type="image/png" href="/icons/favicon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Nunito+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/fonts.css">
 <link rel="stylesheet" href="/vax.css">
 <script type="application/ld+json">
 {{"@context":"https://schema.org","@type":"MedicalWebPage","name":{_json(m['country'] + ' Baby Vaccine Schedule 2026' + auth_tag)},"description":{_json(desc)},"about":{{"@type":"MedicalGuideline","name":{_json(m['authFull'] + ' childhood immunisation schedule')}}},"lastReviewed":"{REVIEWED_ISO}","isAccessibleForFree":true,"citation":{_json(m['src'])},"publisher":{{"@type":"Organization","name":"Cubby","url":"https://little-cubby.com/"}}}}

@@ -155,8 +155,7 @@ def build(slug):
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="{og}">
 <link rel="icon" type="image/png" href="/icons/favicon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Nunito+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/fonts.css">
 <link rel="stylesheet" href="/vax.css"><link rel="stylesheet" href="/site.css">
 <script type="application/ld+json">
 {faq_jsonld(h["faq"])}
