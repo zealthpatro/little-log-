@@ -127,6 +127,8 @@ const TREE = [
   /* What ships is a built copy of this tree (tools/build_site.js): our comments out, nothing else changed. Every
      other gate grades the source, so this one holds the two together. */
   { name: 'build-site',     cmd: ['node', 'tools/build_site_check.js', '--self-test'] },
+  { name: 'own-fonts',      cmd: ['node', 'tools/own_fonts_check.js'] },   // no page, and no generator, takes a font from another site
+  { name: 'vax-pages',      cmd: ['node', 'tools/vax_pages_check.js'] },   // a schedule page counts the age it names
   /* The guard that keeps gates out of ~/Downloads, and the helper that sends their files elsewhere. */
   { name: 'downloads-guard', cmd: ['node', 'tools/gates.js', '--self-test-downloads'] },
   { name: 'gate-downloads',  cmd: ['node', 'tools/gate_downloads.js', '--self-test', 'url'] },

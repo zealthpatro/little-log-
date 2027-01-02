@@ -358,6 +358,7 @@ one in the git history.
   heading is the largest thing in it. Sizes are compared in **cap height**, not `px`, because the three
   faces differ at the same size and that is the blind spot the bug lived in. Both gates put the original
   bug back and require themselves to catch it.
+- `tools/own_fonts_check.js` — every page's fonts come from `/fonts.css` and `/app/fonts/`; red on a font, stylesheet or early connection from another site, in a page or in a generator.
 - `tools/thirdparty_gate.js` — walks six live surfaces in a real browser and fails on any request to an
   origin the product does not need to function. Cubby publishes "No third-party trackers" on its home
   page, its privacy page, the FAQ, **inside the app**, and in an article comparing it to a competitor on
