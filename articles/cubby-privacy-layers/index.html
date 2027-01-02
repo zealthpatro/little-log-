@@ -19,7 +19,7 @@
 <link rel="stylesheet" href="/fonts.css">
 <link rel="stylesheet" href="/vax.css"><link rel="stylesheet" href="/site.css">
 <script type="application/ld+json">
-{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can I set different privacy levels for different circle members?", "acceptedAnswer": {"@type": "Answer", "text": "Not currently. Cubby's circle works on an all-or-nothing basis per person. Everyone you add can see the same shared log and can add entries to it. There is no view-only mode or per-member permission setting. Managing privacy means deciding carefully who you add to the circle, rather than configuring individual access levels."}}, {"@type": "Question", "name": "Can my nanny see my personal notes or mood entries?", "acceptedAnswer": {"@type": "Answer", "text": "No. Personal health entries and mood tracking are visible only to the person who logged them. Your nanny can see everything in the shared log: feeds, nappies, naps, medicines, milestones, but not your personal mood or health data. Notes added to the shared log are visible to everyone in the circle, so bear that in mind when writing them."}}, {"@type": "Question", "name": "If I add my co-parent to the circle, can they see everything?", "acceptedAnswer": {"@type": "Answer", "text": "They can see everything in the shared log, every feed, nappy, nap, medicine entry, weight update, milestone and note. They cannot see your personal health or mood entries, which are visible only to you. Adding a co-parent to the circle gives them the same view of the baby log as any other circle member."}}, {"@type": "Question", "name": "What happens to a circle member's data access if I remove them?", "acceptedAnswer": {"@type": "Answer", "text": "When you remove someone from the circle, they lose access to your baby's data going forward. They can no longer see the log or add new entries. Historical entries they made while in the circle remain in your log; those records stay with you."}}, {"@type": "Question", "name": "Is my personal health and mood data visible to my partner in the circle?", "acceptedAnswer": {"@type": "Answer", "text": "No. Personal health and mood entries are only ever visible to the person who logged them; they are not shared with anyone in the circle, including your partner. This is by design. The shared log covers the baby. Your personal health and mood data is yours alone."}}]}
+{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Can I set different privacy levels for different circle members?", "acceptedAnswer": {"@type": "Answer", "text": "Not for the baby log. Everyone you add can see the same shared log and can add entries to it. There is no view-only mode. Your own health and your pregnancy are separate: you choose, person by person, who sees them, and mood notes can't be shared at all. For everything else, managing privacy means deciding carefully who you add to the circle."}}, {"@type": "Question", "name": "Can my nanny see my personal notes or mood entries?", "acceptedAnswer": {"@type": "Answer", "text": "Not your mood notes: they can't be shared with anyone. Your personal health entries stay private unless you choose to share a section with your nanny. Your nanny can see everything in the shared log: feeds, nappies, naps, medicines, milestones. Other notes are for everyone or for one person, and you choose which when you write them."}}, {"@type": "Question", "name": "If I add my co-parent to the circle, can they see everything?", "acceptedAnswer": {"@type": "Answer", "text": "They can see everything in the shared log, every feed, nappy, nap, medicine entry, weight update and milestone, and the notes left for everyone or for them. They cannot see your personal health entries unless you choose to share them, and mood notes can't be shared with anyone. Adding a co-parent to the circle gives them the same view of the baby log as any other circle member."}}, {"@type": "Question", "name": "What happens to a circle member's data access if I remove them?", "acceptedAnswer": {"@type": "Answer", "text": "When you remove someone from the circle, they lose access to your baby's data going forward. They can no longer see the log or add new entries. Historical entries they made while in the circle remain in your log; those records stay with you."}}, {"@type": "Question", "name": "Is my personal health and mood data visible to my partner in the circle?", "acceptedAnswer": {"@type": "Answer", "text": "Not unless you choose it. You can share a section of your health with your partner, and stop sharing it later. Mood notes can't be shared with anyone. This is by design. The shared log covers the baby. Your own health is yours to share or keep."}}]}
 </script>
 <script type="application/ld+json">
 {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://little-cubby.com/"}, {"@type": "ListItem", "position": 2, "name": "Articles", "item": "https://little-cubby.com/articles/"}, {"@type": "ListItem", "position": 3, "name": "About Cubby", "item": "https://little-cubby.com/articles/cubby/"}, {"@type": "ListItem", "position": 4, "name": "Managing privacy in Cubby", "item": "https://little-cubby.com/articles/cubby-privacy-layers/"}]}
@@ -42,7 +42,7 @@
   <p>When you log personal health data and your baby's daily care in the same app and share it with family, privacy is not a minor concern. It is reasonable to want a clear picture of who sees what before you add anyone. This article walks through how Cubby's privacy model actually works, layer by layer.</p>
 
   <figure class="app-shot">
-    <img src="/mockups/privacy-layers.svg" alt="Cubby privacy view showing four layers: no trackers, circle-only access, shared log, and personal health visible only to the primary carer" width="320" height="500" loading="lazy">
+    <img src="/mockups/privacy-layers.svg" alt="Cubby privacy view showing four layers: no trackers, circle-only access, shared log, and personal health and mood" width="320" height="500" loading="lazy">
     <figcaption>Four layers of privacy, from the infrastructure up. The outer two protect from the outside world. The inner two let you control what your circle sees.</figcaption>
   </figure>
 
@@ -60,23 +60,23 @@
 
   <h2>What circle members can see and do</h2>
 
-  <p>Once someone is in the circle, they have full access to the shared log. That means they can see every feed entry, every nappy, every nap, every medicine log, every weight entry, every milestone, and every note in the log. They can also add new entries themselves. If your partner logs a 3am feed, you see it. If your mother logs a nappy change while she is minding the baby, you see it too.</p>
+  <p>Once someone is in the circle, they have full access to the shared log. That means they can see every feed entry, every nappy, every nap, every medicine log, every weight entry, every milestone, and every note left for everyone. They can also add new entries themselves. If your partner logs a 3am feed, you see it. If your mother logs a nappy change while she is minding the baby, you see it too.</p>
 
   <p>This is deliberate. The shared log is designed to give everyone involved in your baby's care the same real-time picture. It is what makes coordinated care work without constant check-in calls.</p>
 
-  <p>What circle members cannot see: your personal health entries and your mood tracking. These are never shared with the circle, no matter who is in it.</p>
+  <p>What circle members cannot see: your personal health entries, unless you choose to share a section of them with someone, and your mood notes. Mood notes can't be shared with anyone.</p>
 
-  <h2>The personal layer: what only you see</h2>
+  <h2>The personal layer: yours to share or keep</h2>
 
-  <p>Some data in Cubby belongs to the person logging it, not to the baby's shared record. Personal health entries and mood tracking stay with the individual who logged them. Even if your partner, your nanny and your mother-in-law are all in the circle, none of them can see your personal mood or health data.</p>
+  <p>Some data in Cubby belongs to the person logging it, not to the baby's shared record. Your personal health entries are private to you until you choose a person to share a section with, and you can change your mind later. Mood notes can't be shared at all. Even if your partner, your nanny and your mother-in-law are all in the circle, none of them can see your health entries unless you say so.</p>
 
   <p>This matters for a straightforward reason. A parent who is having a hard week emotionally should be able to track that honestly, for themselves, without it becoming visible to everyone helping with the baby. The shared log is for the baby. The personal layer is yours.</p>
 
   <h2>Managing who is in the circle: the practical questions</h2>
 
-  <p>Because circle membership is all-or-nothing per person, the main privacy decision is who you add in the first place. Here are the situations that come up most often.</p>
+  <p>Because everyone in the circle sees the same baby log, the main privacy decision is who you add in the first place. Here are the situations that come up most often.</p>
 
-  <p><strong>Nanny and partner together.</strong> Both are in the circle and see the same data. Your nanny sees every note you write, including the ones that were really meant for your partner ("I left soup in the fridge, love you"). Think about what you log before you add someone whose relationship with you is professional rather than personal. Notes in the shared log are not targetable at one person.</p>
+  <p><strong>Nanny and partner together.</strong> Both are in the circle and see the same baby log, so think about what you log before you add someone whose relationship with you is professional rather than personal. Notes are different. Each one is for everyone or for one person, so "I left soup in the fridge, love you" goes to your partner, and only your partner.</p>
 
   <p><strong>Grandparents.</strong> Grandparents are generally a natural fit for the circle. They need to know the day's feeds and routine when they are caring for the baby, and being able to log entries themselves is useful when they are on duty. Having grandparents in the circle also means they feel included in daily life even if they are not nearby.</p>
 
@@ -88,34 +88,34 @@
 
   <p>It is worth being clear about what Cubby does not currently do.</p>
 
-  <p>There is no per-member permission setting. You cannot make someone view-only, or hide specific sections from one person while sharing them with another. If you add someone to the circle, they see and can log everything in the shared record. The all-or-nothing model is simpler to understand but it does mean the circle list itself is your main privacy tool.</p>
+  <p>The baby log has no per-member permission setting. You cannot make someone view-only, or hide parts of the log from one person while showing them to another. If you add someone to the circle, they see the whole log and can add to it. That is simpler to understand, but it does mean the circle list itself is your main privacy tool. Your own health and your pregnancy work differently: you choose, person by person, who sees them.</p>
 
-  <p>Notes in the shared log are visible to all circle members. There is no way to write a note that only one person sees.</p>
+  <p>You choose who a note is for when you write it, everyone or one person, and you can't change that afterwards.</p>
 
   <p>Email addresses of circle members are visible within the circle. This is by design, for identification purposes, but it is worth knowing before you add someone. Everyone in your circle can see the email addresses of everyone else who is in it.</p>
 
   <h2>The practical takeaway</h2>
 
-  <p>Managing privacy in Cubby is mostly about managing the circle list thoughtfully. Add the people who genuinely need access to your baby's daily record. Remove people when that changes. Know that your personal mood and health data is yours alone and will never appear in the shared log. Know that everything else in the shared log is visible to everyone in the circle.</p>
+  <p>Managing privacy in Cubby is mostly about managing the circle list thoughtfully. Add the people who genuinely need access to your baby's daily record. Remove people when that changes. Know that your personal mood and health data will never appear in the shared log, that you choose who sees your health, and that mood notes can't be shared at all. Know that everything in the shared log is visible to everyone in the circle.</p>
 
   <p>That is the model. It is simpler and more honest than most apps, and it puts the control where it belongs: with you.</p>
 
   <h2>Frequently asked questions</h2>
 
   <h3>Can I set different privacy levels for different circle members?</h3>
-  <p>Not currently. Cubby's circle works on an all-or-nothing basis per person. Everyone you add can see the same shared log and can add entries to it. There is no view-only mode or per-member permission setting. Managing privacy means deciding carefully who you add to the circle, rather than configuring individual access levels.</p>
+  <p>Not for the baby log. Everyone you add can see the same shared log and can add entries to it. There is no view-only mode. Your own health and your pregnancy are separate: you choose, person by person, who sees them, and mood notes can't be shared at all. For everything else, managing privacy means deciding carefully who you add to the circle.</p>
 
   <h3>Can my nanny see my personal notes or mood entries?</h3>
-  <p>No. Personal health entries and mood tracking are visible only to the person who logged them. Your nanny can see everything in the shared log: feeds, nappies, naps, medicines, milestones, but not your personal mood or health data. Notes added to the shared log are visible to everyone in the circle, so bear that in mind when writing them.</p>
+  <p>Not your mood notes: they can't be shared with anyone. Your personal health entries stay private unless you choose to share a section with your nanny. Your nanny can see everything in the shared log: feeds, nappies, naps, medicines, milestones. Other notes are for everyone or for one person, and you choose which when you write them.</p>
 
   <h3>If I add my co-parent to the circle, can they see everything?</h3>
-  <p>They can see everything in the shared log, every feed, nappy, nap, medicine entry, weight update, milestone and note. They cannot see your personal health or mood entries, which are visible only to you. Adding a co-parent to the circle gives them the same view of the baby log as any other circle member.</p>
+  <p>They can see everything in the shared log, every feed, nappy, nap, medicine entry, weight update and milestone, and the notes left for everyone or for them. They cannot see your personal health entries unless you choose to share them, and mood notes can't be shared with anyone. Adding a co-parent to the circle gives them the same view of the baby log as any other circle member.</p>
 
   <h3>What happens to a circle member's data access if I remove them?</h3>
   <p>When you remove someone from the circle, they lose access to your baby's data going forward. They can no longer see the log or add new entries. Historical entries they made while in the circle remain in your log; those records stay with you.</p>
 
   <h3>Is my personal health and mood data visible to my partner in the circle?</h3>
-  <p>No. Personal health and mood entries are only ever visible to the person who logged them; they are not shared with anyone in the circle, including your partner. This is by design. The shared log covers the baby. Your personal health and mood data is yours alone.</p>
+  <p>Not unless you choose it. You can share a section of your health with your partner, and stop sharing it later. Mood notes can't be shared with anyone. This is by design. The shared log covers the baby. Your own health is yours to share or keep.</p>
 
   <div class="cta">
     <h3>The circle is yours to manage</h3>
