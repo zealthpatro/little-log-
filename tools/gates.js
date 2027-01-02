@@ -127,6 +127,8 @@ const TREE = [
   /* What ships is a built copy of this tree (tools/build_site.js): our comments out, nothing else changed. Every
      other gate grades the source, so this one holds the two together. */
   { name: 'build-site',     cmd: ['node', 'tools/build_site_check.js', '--self-test'] },
+  { name: 'own-fonts',      cmd: ['node', 'tools/own_fonts_check.js'] },   // no page, and no generator, takes a font from another site
+  { name: 'vax-pages',      cmd: ['node', 'tools/vax_pages_check.js'] },   // a schedule page counts the age it names
   /* The guard that keeps gates out of ~/Downloads, and the helper that sends their files elsewhere. */
   { name: 'downloads-guard', cmd: ['node', 'tools/gates.js', '--self-test-downloads'] },
   { name: 'gate-downloads',  cmd: ['node', 'tools/gate_downloads.js', '--self-test', 'url'] },
@@ -176,6 +178,7 @@ const TREE = [
      reached, a missing engine, a CACHE behind the checkout, health or AASA not 200 (each against a staged
      server), and the wiring: nav-links(live) runs it and .github/workflows/live-boot.yml retries and files prod-down. */
   { name: 'live-boot',      cmd: ['node', 'tools/live_boot_check.js', '--self-test'] },
+  { name: 'built-boot',     cmd: ['node', 'tools/built_boot_check.js', '--self-test'] },   // the BUILT site opened in WebKit before a merge, fresh and after an update; live-boot.yml runs the browser half on a PR
   /* The alert pills are one component now, and their buttons are named actions run by one listener.
      The contract (escaped text, ids as data, a closed registry) is held statically here... */
   { name: 'alert-pill',     cmd: ['node', 'tools/alert_pill_check.js', '--self-test'] },
@@ -592,9 +595,14 @@ const TREE = [
      Offline: a TestFlight text log and a simulator .ips of one crash share a signature, known/new/regressed
      follow the build numerically, each alert fires once, and no tester address reaches a report. */
   { name: 'crash-watch',    cmd: ['node', 'tools/crash_watch.js', '--self-test'] },
+  /* screen-plain: the launch smoke's eyes. tools/screen_plain.js says whether a simulator picture is one plain colour
+     or still the launch picture; the self-test also holds tools/ios_launch_smoke.sh to asking it on both starts, to
+     waiting for a quiet Mac, and to exit 75 ("too busy, no verdict") being its own code. */
+  { name: 'screen-plain',   cmd: ['node', 'tools/screen_plain.js', '--self-test'] },
   /* daily-watch: is the app up, does sign-in pass, are the numbers written (tools/daily_watch.js, launchd
      com.cubby.daily-watch). Offline: every verdict from fixtures, and a known problem is not news twice. */
   { name: 'daily-watch',    cmd: ['node', 'tools/daily_watch.js', '--self-test'] },
+  { name: 'reminder-watch', cmd: ['node', 'tools/reminder_watch.js', '--self-test'] },   // the hourly question to /api/health: no answer is never well, one issue, closed when well again
   /* No "Continue with Apple" on Android (founder A-9, 27 Nov): appleBtnHtml lifted into a vm with Capacitor
      stubbed as android, ios and absent. Watched red on the parent and on a mutant that hides it on iOS too. */
   { name: 'apple-button-android', cmd: ['node', 'test/apple-button-android.test.js'] },

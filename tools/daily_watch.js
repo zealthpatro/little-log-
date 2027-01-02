@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Daily watch: once a day, is Cubby up, can people sign in, and are the numbers still being written?
  *
- *   node tools/daily_watch.js                   run the three checks, log one line, notify on a change
+ *   node tools/daily_watch.js                   run the four checks, log one line, notify on a change
  *   node tools/daily_watch.js --self-test       offline: every verdict from fixtures
  *   node tools/daily_watch.js --install         write and load the daily launchd job (ops clone)
  *   node tools/daily_watch.js --install --check lint the job and check the ops clone; changes nothing
@@ -11,6 +11,7 @@
  *
  *   app       https://little-cubby.com/app/ answers, and serves the version this checkout has
  *   sign-in   GET /api/canary (the Worker's own sign-in canary; a stale record is a failure there)
+ *   reminders GET /api/health says the reminder job is healthy (tools/reminder_watch.js, hourly on GitHub too)
  *   numbers   tools/funnel_report.js --check: seven daily snapshots, reads under the cap, test homes excluded
  *
  * Notifies only when the set of problems CHANGES, so a known one does not nag every morning. Everything is
@@ -22,6 +23,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
+const reminders = require('./reminder_watch.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const LABEL = 'com.cubby.daily-watch';
@@ -73,16 +75,16 @@ async function checkApp() {
 async function checkCanary() { const r = await get(SITE + '/api/canary'); return canaryVerdict(r.status, r.text); }
 
 async function run() {
-  // Once more after five minutes before saying the app or sign-in is down: a deploy or a dropped wifi is not news.
+  // Once more after five minutes before saying the app, sign-in or the reminder job is down: a deploy or a dropped wifi is not news.
   const patient = async (check) => {
     const first = await check();
     if (!first.length) return first;
     await new Promise((r) => setTimeout(r, 300000));
     return check();
   };
-  const [app, canary] = await Promise.all([patient(checkApp), patient(checkCanary)]);
+  const [app, canary, remind] = await Promise.all([patient(checkApp), patient(checkCanary), patient(() => reminders.ask(SITE))]);
   const n = spawnSync('node', [path.join(ROOT, 'tools', 'funnel_report.js'), '--check'], { cwd: ROOT, encoding: 'utf8', timeout: 180000 });
-  const problems = [...app, ...canary, ...numbersVerdict(n.status, n.stdout)];
+  const problems = [...app, ...canary, ...remind, ...numbersVerdict(n.status, n.stdout)];
   const dir = reportsDir();
   fs.mkdirSync(dir, { recursive: true });
   const stateFile = path.join(dir, 'daily-watch.json');
@@ -133,6 +135,9 @@ function selfTest() {
   same('a failing canary is said', canaryVerdict(503, '{"ok":false,"code":"stale"}'), ['sign-in check failing (503 stale)']);
   same('ok:false inside a 200 is said', canaryVerdict(200, '{"ok":false}'), ['sign-in check failing (200)']);
   same('an unreadable canary is said', canaryVerdict(200, '<html>'), ['sign-in check failing (200)']);
+  same('a healthy reminder job is well', reminders.healthVerdict(200, '{"ok":true,"cron":{"ageMin":2},"cronHealthy":true}'), []);
+  same('an unhealthy one is said', reminders.healthVerdict(200, '{"ok":true,"cron":{"ageMin":90},"cronHealthy":false,"cronFresh":false}'), ['reminder check: no run in the last hour']);
+  same('and the run counts it', /patient\(\(\) => reminders\.ask\(SITE\)\)/.test(run.toString()) && /\.\.\.remind,/.test(run.toString()), true);
   same('numbers well', numbersVerdict(0, 'Snapshot checks passed'), []);
   same('each hold reason is its own problem', numbersVerdict(2, 'HOLD | 2026-12-21 failed / Internal exclusions unset\n'), ['numbers: 2026-12-21 failed', 'numbers: Internal exclusions unset']);
   same('numbers that cannot be read are said', numbersVerdict(1, ''), ['the daily numbers could not be read']);
