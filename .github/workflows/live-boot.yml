@@ -66,7 +66,7 @@ jobs:
         id: selftest
         run: node tools/live_boot_check.js --self-test-browser --proven=proven-engines.txt
       # The built copy is what ships, so it is opened here before a merge.
-      - name: The built site opens in WebKit, fresh and after an update
+      - name: The built site opens in WebKit, fresh and after an update, and draws a signed-in Home
         if: github.event_name == 'pull_request'
         run: node tools/built_boot_check.js
       # Production is judged only when the browsers installed (a failed install is the runner, not a prod-down)
