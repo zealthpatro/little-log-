@@ -26,6 +26,7 @@
     "appt-time": 38.6,
     "ask-box": 66,
     "ask-card": 1.0,
+    "ask-urgent-words": 1.0,
     "ask-card-taps": 9.0,
     "ask-emergency": 36.4,
     "ask-index": 0.1,

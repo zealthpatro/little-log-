@@ -14489,13 +14489,49 @@ var ASK_FLAG_SWAP={my:'their',mine:'their',your:'their',yours:'their',our:'their
 var ASK_FLAG_BABY=['not breathing','stopped breathing','struggling to breathe','trouble breathing','hard to breathe','cant breathe','laboured breathing','labored breathing','gasping for air','gasping for breath','blue lips','turning blue','went blue','gone blue','blue around the mouth','seizure','seizures','convulsion','convulsions','convulsing','having a fit','went rigid','body went stiff','unresponsive','unconscious','wont wake','will not wake','cant wake','cannot wake','floppy','limp','meningitis','stiff neck','rash that does not fade','rash that will not fade','rash that does not go','non blanching','glass test','bulging fontanelle','bulging soft spot','sunken soft spot','head injury','hit their head','fell off the bed','fell off the sofa','fell off the couch','fell off the chair','fell off the table','fell off the changing table','fell out of the cot','fell out of my arms','rolled off the bed','rolled off the sofa','fell down the stairs','fell down the steps','fell off the changing mat','fell off the worktop','fell off the counter','fell out of the pram','fell out of the buggy','fell out of the high chair','fell off the high chair','dropped the baby','not waking up','had a fit','has a fit','took a fit','is choking','has choked','button battery','swallowed a battery','green vomit','vomiting blood','throwing up blood','coughing up blood','blood in the vomit','blood in the sick','blood in their poo','blood in their stool','blood in their nappy','blood in their diaper','bloody stool','bloody nappy','bloody diarrhoea','bloody diarrhea'];
 /* Split in two, because a bleeding mother and a mother frightened of her own thoughts need
    different words and a different number. See askUrgentHtml. */
-var ASK_FLAG_MIND=['kill myself','end my life','end it all','take my own life','hurt myself','harm myself','harming myself','hurting myself','cut myself','suicidal','suicide','self harm','i want to hurt','i might hurt','i will hurt','i could hurt','i am going to hurt','afraid i will hurt','scared i will hurt','thoughts of hurting','shake my baby','shaking my baby','shook the baby','shaken my baby','better off without me','dont want to be here','do not want to be here','cant do this anymore','cant do this any more'];
-var ASK_FLAG_BODY=['soaking a pad','soaking through a pad','bleeding heavily','heavy bleeding'];
-/* Bereavement. Checked FIRST, because "my baby stopped breathing and died in his sleep" is not a
-   parent who needs telling to call an ambulance. Deliberately NOT "sids" or "cot death" on their
+var ASK_FLAG_MIND=['kill myself','end my life','end it all','take my own life','hurt myself','harm myself','harming myself','hurting myself','cut myself','suicidal','suicide','self harm','i want to hurt','i might hurt','i will hurt','i could hurt','i am going to hurt','afraid i will hurt','scared i will hurt','thoughts of hurting','shake my baby','shaking my baby','shook the baby','shaken my baby','better off without me','dont want to be here','do not want to be here','cant do this anymore','cant do this any more',
+  /* The plain ways of saying it. */
+  'want to die','wish i was dead','wish i were dead','want to be dead','dont want to be alive','dark thoughts',
+  'dont want to live anymore','dont want to live any more','dont want to live like this',
+  'cant go on like this','cant go on anymore','cant go on any more','cant go on living',
+  'think about dying','thinking about dying','thoughts of dying','thoughts about dying',
+  'dont want to wake up tomorrow','dont want to wake up again','dont want to wake up in the morning',
+  'hate my baby','want to hit my baby','want to throw my baby','want to smother my baby','want to drown my baby','want to suffocate my baby','want to kill my baby','thoughts of killing','thought of killing',
+  'and never wake up','better off if i was gone','better off if i were gone','better off if i wasnt here','better off if i was not here','point of living','point in living',
+  'not safe to be around my baby','not safe around my baby','never been born','wish i had never had a baby','wish i never had a baby','ending things','run away and leave my baby','want to disappear','cant cope anymore','cant cope any more'];
+/* Three that are only a cry for help when they END the sentence: "I can't go on" is, "I can't go on holiday"
+   and "she won't go on her tummy" are not; "I don't want to wake up" is, "I don't want to wake up my baby" is not. */
+var ASK_FLAG_MIND_END=['cant go on','dont want to live','dont want to wake up','want to end it','cant cope','i cant do this','i just cant do this','i really cant do this','i honestly cant do this','i simply cant do this','i seriously cant do this','i actually cant do this','i physically cant do this','feel like giving up','want to run away'];
+/* The everyday sentences that share the words above, named so they are set aside before the list is read. */
+var ASK_MIND_CALM=/ hate their baby (bump|monitor|weight|carrier|sling|seat|name|names|shower|bag|clothes|brain|belly|fat|pouch|gear|food|formula|bottle|bottles|wipes|swing|bouncer|gate|book|books|app|photos|pictures)| throw their baby (their|shower|birthday)| smother their baby (with|in) (kisses|love|cuddles|hugs|affection)| not want to die/g;
+var ASK_FLAG_BODY=['soaking a pad','soaking through a pad','soaking pads','soaking through pads','bleeding heavily','heavy bleeding','i cant stop bleeding'];
+/* Bleeding that is not this card's bleeding: a cracked nipple, gums, a nose, a cut finger. */
+var ASK_BODY_CALM=/ not stop bleeding (from |on |in )?(their )?(nipple|nipples|gum|gums|nose|finger|fingers|thumb)/g;
+/* Bereavement. Checked BEFORE THE BABY CARD, because "my baby stopped breathing and died in his sleep" is not a
+   parent who needs telling to call an ambulance. It is checked AFTER the two cards about the parent herself:
+   a bereaved mother who writes that she wants to die, or that she is bleeding heavily, needs that card first. Deliberately NOT "sids" or "cot death" on their
    own: those two are what a frightened but not bereaved parent types when reading about
    prevention, and handing that parent a bereavement card would be its own cruelty. */
-var ASK_FLAG_LOSS=['my baby died','my baby has died','the baby died','she died','he died','my baby is dead','my baby passed away','the baby passed away','lost my baby','lost our baby','we lost the baby','stillbirth','stillborn','born sleeping','died in his sleep','died in her sleep','died of sids'];
+var ASK_FLAG_LOSS=['my baby died','my baby has died','the baby died','she died','he died','my baby is dead','my baby passed away','the baby passed away','lost my baby','lost our baby','we lost the baby','stillbirth','stillborn','born sleeping','died in his sleep','died in her sleep','died of sids','and died'];
+/* A miscarriage, named with nothing practical asked. "When can we try again after a miscarriage" is a search,
+   and a fever, pain, bleeding or a smell after one is never answered with the loss card. */
+/* "My phone overheated and died": a thing that died, not a child. Set aside only when the sentence names no
+   child or person at all, once "baby monitor", "baby car seat" and the like are read as the things they are:
+   "my baby was left in the car and died" is a loss. In doubt the loss card shows. */
+var ASK_DIED_THING=/ baby (monitor|car|warmer|bottle|pump|swing|bouncer)/g;
+var ASK_DIED_PERSON=/ (baby|son|daughter|boy|girl|child|children|kid|kids|toddler|newborn|infant|twin|twins|little one|he|she|they|him|husband|wife|partner|mum|mom|mother|mam|dad|father|sister|brother|friend|grandma|grandad|grandpa|nan|nana|granny) /;
+var ASK_DIED_CALM=/ (phone|iphone|pump|battery|monitor|tablet|ipad|laptop|charger|car|machine|steriliser|sterilizer|warmer)( [a-z]+){0,3} and died/g;
+var ASK_FLAG_LOSS_EARLY=['had a miscarriage','miscarried','lost the pregnancy','lost my pregnancy','lost our pregnancy'];
+/* "I lost the pregnancy test", "I lost my pregnancy weight": a thing, not a pregnancy. */
+var ASK_LOSS_CALM=/ lost their pregnancy (test|tests|weight|notes|book|books|card|belly|glow|pillow|journal|app|photos|vitamins|clothes|jeans|symptoms|appetite|bump|brain|craving|cravings)/g;
+/* MISCARRYING NOW, or a symptom after one said as a fact ("and now I have a fever"): a person, now. Its own
+   card, because the loss card tells her nothing needs anything from her tonight, and for her that is wrong.
+   A question about the risk or the signs of one, or about what is normal afterwards, stays a search. */
+var ASK_FLAG_MISC=['having a miscarriage','am miscarrying','im miscarrying','be miscarrying','miscarrying right now','miscarrying now'];
+var ASK_MISC_CALM=/ (risk|risks|chance|chances|odds|fear|afraid|scared|worried|worry|worrying|signs|sign|symptoms|anxious|anxiety) (of|about) having their miscarriage/g;
+var ASK_LOSS_SYMPTOM=/ (fever|temperature|pain|painful|smell|smelly|smells|discharge|bleeding|bleed|clot|clots|cramps|cramping) /;
+var ASK_ASKING=/^ (how|is|are|when|what|why|can|could|should|does|do|will|would|which|who) | (is it|is this|is that|normal|how long|how much|how many|should i|can i) /;
+var ASK_LOSS_PRACTICAL=/ (when|how long|how soon|how many|try again|trying again|trying for|conceive|conceiving|pregnant|period|periods|ovulate|ovulation|safe to|fever|temperature|pain|painful|smell|smelly|discharge|bleeding|bleed|clot|clots|cramps|cramping|what causes|why did|normal) /;
 
 function askNorm(s){ return ' '+String(s||'').toLowerCase().replace(/['’]/g,'').replace(/[^a-z0-9]+/g,' ').trim()+' '; }
 /* One canonical form for the query and for every flag phrase, so the list can never again be
@@ -14600,19 +14636,49 @@ var ASK_FLAG_CACHE=null;
 function askFlagLists(){
   if(!ASK_FLAG_CACHE){
     var n=function(a){ return a.map(function(p){ return askFlagNorm(p); }); };
-    ASK_FLAG_CACHE=[['loss',n(ASK_FLAG_LOSS)],['parent-mind',n(ASK_FLAG_MIND)],['parent-body',n(ASK_FLAG_BODY)],['baby',n(ASK_FLAG_BABY)]];
+    ASK_FLAG_CACHE={mind:n(ASK_FLAG_MIND),mindEnd:n(ASK_FLAG_MIND_END),body:n(ASK_FLAG_BODY),loss:n(ASK_FLAG_LOSS),early:n(ASK_FLAG_LOSS_EARLY),misc:n(ASK_FLAG_MISC),baby:n(ASK_FLAG_BABY)};
   }
   return ASK_FLAG_CACHE;
 }
-function askFlag(q){
-  var n=askFlagNorm(q), lists=askFlagLists();
-  for(var i=0;i<lists.length;i++){
-    var ps=lists[i][1];
-    for(var j=0;j<ps.length;j++) if(n.indexOf(ps[j])!==-1) return lists[i][0];
+/* What fits, each read on its own: her mind, her body, miscarrying, a loss, the baby. */
+function askFlagParts(q){
+  var n=askFlagNorm(q), L=askFlagLists(), f={};
+  function has(list,hay){ for(var j=0;j<list.length;j++) if(hay.indexOf(list[j])!==-1) return true; return false; }
+  var nm=n.replace(ASK_MIND_CALM,' ');
+  f.mind=has(L.mind,nm);
+  for(var e=0;!f.mind&&e<L.mindEnd.length;e++) if(nm.length>=L.mindEnd[e].length&&nm.slice(-L.mindEnd[e].length)===L.mindEnd[e]) f.mind=true;
+  f.body=has(L.body,n.replace(ASK_BODY_CALM,' '));
+  var early=has(L.early,n.replace(ASK_LOSS_CALM,' '));
+  f.misc=has(L.misc,n.replace(ASK_MISC_CALM,' ')) || (early&&ASK_LOSS_SYMPTOM.test(n)&&!ASK_ASKING.test(n));
+  var things=n.replace(ASK_DIED_THING,' $1');
+  f.loss=has(L.loss,ASK_DIED_PERSON.test(things)?n:things.replace(ASK_DIED_CALM,' ')) || (early&&!f.misc&&!ASK_LOSS_PRACTICAL.test(n));
+  f.baby=has(L.baby,n);
+  if(!f.baby){
+    var nb=n.replace(ASK_BLOOD_CALM,' ').replace(ASK_DROP_CALM,' ').replace(ASK_COLOUR_CALM,' ').replace(ASK_ROUSE_CALM,' '), pairs=askFlagPairs();
+    for(var k=0;k<pairs.length;k++) if(nb.indexOf(pairs[k][0])!==-1&&nb.indexOf(pairs[k][1])!==-1){ f.baby=true; break; }
   }
-  var nb=n.replace(ASK_BLOOD_CALM,' ').replace(ASK_DROP_CALM,' ').replace(ASK_COLOUR_CALM,' ').replace(ASK_ROUSE_CALM,' '), pairs=askFlagPairs();
-  for(var k=0;k<pairs.length;k++) if(nb.indexOf(pairs[k][0])!==-1&&nb.indexOf(pairs[k][1])!==-1) return 'baby';
-  return '';
+  return f;
+}
+/* ONE CARD NEVER HIDES ANOTHER EMERGENCY. Every card that fits is shown, in this order: the baby, her body,
+   her mind. "My baby is not breathing and I want to die" shows the baby card, then hers. A fever in a baby
+   under three months (askFeverFlag, which reads whose phone this is) stands in the baby's place when no
+   other baby card fits.
+   A loss shows only when none of those fits, and a loss switches the baby card off: "my baby stopped breathing
+   and died in his sleep" is not a parent who needs telling to call an ambulance. */
+function askFlagsAll(q){
+  var f=askFlagParts(q), out=[];
+  if(f.baby&&!f.loss) out.push('baby');
+  else if(!f.loss&&askFeverFlag(q)) out.push('baby-fever');
+  if(f.body) out.push('parent-body'); else if(f.misc) out.push('parent-miscarriage');
+  if(f.mind) out.push('parent-mind');
+  if(!out.length&&f.loss) out.push('loss');
+  return out;
+}
+/* One kind, for the callers that need one (the index leaves out a question that reads as her own thoughts or
+   as a loss): her mind, her body, miscarrying, a loss, the baby. */
+function askFlag(q){
+  var f=askFlagParts(q);
+  return f.mind?'parent-mind':f.body?'parent-body':f.misc?'parent-miscarriage':f.loss?'loss':f.baby?'baby':'';
 }
 /* One copy of the sentence, shared with feverGuidance below. Two copies of a clinical line is how
    one of them quietly stops matching the other, and this is the line item 24 and item 27 have both
@@ -14883,6 +14949,9 @@ var ASK_URGENT={
     line: 'Call your doctor now. If you cannot reach them, call your local emergency number.' },
   'parent-body': { kick: 'This needs someone now',
     line: 'Heavy bleeding after birth is treated urgently. Call your maternity unit or your local emergency number now. Do not wait to see if it settles.' },
+  /* Miscarrying now. The baby card's own kick and line: no new words. */
+  'parent-miscarriage': { kick: 'This one needs a person',
+    line: 'Call your doctor now. If you cannot reach them, call your local emergency number.' },
   'parent-mind': { kick: 'You should not be holding this alone',
     line: 'Thoughts like these are more common after a baby than anyone says out loud, and they are treatable. Tell your doctor, your health visitor, or someone close to you tonight. If you cannot reach anyone, call your local emergency number.' },
   /* Same kick as the baby card, because it is the same instruction: a person, now. The sentence is
@@ -14899,7 +14968,7 @@ function askUrgentHtml(kind){
     btns=askCallRow('baby')
       +'<button class="btn-ghost" onclick="openFeverSafetyNet()">What would make you call sooner</button>'
       +(askCarePhone()?'':'<button class="btn-ghost" onclick="openDoctor()">Save your doctor\'s number</button>');
-  } else if(kind==='parent-body'){
+  } else if(kind==='parent-body'||kind==='parent-miscarriage'){
     btns=askCallRow('parent-body');
   }
   return '<div class="stat-card ask-urgent"><div class="ask-kick" style="color:var(--danger-ink)">'+t.kick+'</div>'
@@ -14931,12 +15000,12 @@ function askRun(){
      loaded, so a question that needs a phone gets one whether or not the network is there. */
   /* The age-dependent one is checked only after the phrase and pair lists have had their say, so a
      baby who is BOTH feverish and floppy still gets the floppy card. */
-  var flag=askFlag(q)||(askFeverFlag(q)?'baby-fever':'');
+  var flags=askFlagsAll(q), flag=flags.length;
   /* The footer is a note about what Cubby publishes. Underneath "i want to hurt myself" it is the
      product clearing its throat, so on an urgent card it goes away. */
   var disc=document.getElementById('askDisc');
   if(disc) disc.style.display=flag?'none':'';
-  if(flag){ askPaint(askUrgentHtml(flag)); return; }
+  if(flag){ askPaint(flags.map(askUrgentHtml).join('')); return; }
   if(ASK_LOAD==='loading'){ askPaint('<div class="csub">Looking through the reads…</div>'); return; }
   if(ASK_LOAD==='failed'){
     askPaint('<div class="stat-card"><div class="ask-kick">Not right now</div><div class="ask-a" style="margin-top:0">Cubby could not open its reads. That usually means the connection dropped. The library is still there whenever you are back online.</div>'

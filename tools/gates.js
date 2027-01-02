@@ -187,6 +187,7 @@ const TREE = [
      which lexes the scripts, and check 13 runs the real call sites. It ratchets the cards the modules
      still write themselves and the other ask looks, so none can grow. */
   { name: 'ask-card',       cmd: ['node', 'tools/ask_card_check.js', '--self-test'] },
+  { name: 'ask-urgent-words', cmd: ['node', 'tools/ask_urgent_words_check.js'] },
   /* The fourth component, the chip rail (chip, chipRow): the Health log sheets' rails, one of which carried a
      doctor's id, written by any member of the circle, inside an onclick string. Escaping, actions as values,
      the class, the icon, the rail, two goldens, purity, the four sheets, exact ratchets on the hand-written
