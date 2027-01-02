@@ -5669,7 +5669,7 @@ function renderHome(){
   /* Everything the old template called inline, called here in the same order (rule 2 above). */
   const greet = meGreeting();
   const subLine = myLossHolding() ? quietLossLine() : (away ? '' : `<div class="greeting-sub">${homeNudgeLine()}</div>`);
-  const sinceFeed = sinceCard('feed','Last feed', lastFeed);
+  const sinceFeed = sinceCard('feed','Last feed', lastFeed, '', feedSideWord(lastFeed));
   const sinceSleep = sinceCard('sleep','Last sleep', lastSleep, ts?'Asleep now':'');
   const sinceNappy = sinceCard('diaper','Last nappy', lastDiaper);
   const firstLine = firstEntryLine();
@@ -5954,7 +5954,7 @@ function handoverBabies(){
 }
 function handoverInput(own){
   const bs=handoverBabies();
-  return { now: now(), events: state.events, own: own,
+  return { now: now(), events: state.events, own: own, historyPending: historyPending(),
     babies: bs.map(x=>{ const t=timersFor(x.id).sleep;
       // What usually happens rides along only where the card itself would say it (rhythmOpen decides, once).
       // A hidden card says nothing here either: she put it away, so the note does not bring it back.
@@ -6466,7 +6466,8 @@ function quickTooEarly(a){
   if(!p||p.stage==='planning'||p.bornBabyId) return true;
   /* And the override is stamped with the pregnancy it was granted for, so "my midwife asked me to
      count from 26 weeks" cannot survive a loss and meet her again at seven weeks in the next one. */
-  if(p.id&&quickPrefs().early[a.k]===p.id) return false;
+  // Stamped by when the pregnancy began (pregStamp). An older stamp was an id no phone kept: not known, as before.
+  if(pregIsStamp(quickPrefs().early[a.k])) return false;
   return quickPregWeek()<a.minWeek;
 }
 function quickAvailable(stage){
@@ -7025,7 +7026,7 @@ function sinceAnchor(type, ev){
   if(type==='feed' && ev.dur>0) return ev.time + ev.dur;
   return ev.time;
 }
-function sinceCard(type,label,ev,nowText){
+function sinceCard(type,label,ev,nowText,extra){
   const m=TYPE_META[type];
   const at = sinceAnchor(type, ev);
   const since = nowText || (at ? fmtSince(at) : null);
@@ -7038,7 +7039,7 @@ function sinceCard(type,label,ev,nowText){
     <div class="dot" style="background:var(--${m.c})"></div>
     <div class="k">${label}</div>
     <div class="v ${since?'':'empty'}" ${live?`data-since="${at}"`:''}>${since||'not yet'}</div>
-    ${clock?`<div class="w">${clock}</div>`:''}
+    ${clock?`<div class="w">${clock}${extra?' · '+escapeHtml(extra):''}</div>`:''}
   </div>`;
 }
 /* ---------- TIMELINE ---------- */
@@ -7672,7 +7673,10 @@ function openFeed(){
      half the time and cost a correcting tap at the worst hour. openPump has done this correctly
      for a while. */
   const lastBreast=feeds.find(e=>e.method==='breast'&&e.side);
-  feedDraft={method:def, side:(lastBreast&&lastBreast.side)||'left', amount:amount, unit:unit, notes:'', content:content, wAmount:wAmount, wUnit:wUnit, foods:[], solidAmount:'', solidUnit:'tbsp', photoData:null};
+  // The "Last time" line names the last nursing that is not after now: an entry dated ahead has not happened yet.
+  // Which side is lit is unchanged (lastBreast).
+  const lastDone=feeds.find(e=>e.method==='breast'&&e.side&&!(e.time>now()));
+  feedDraft={method:def, side:(lastBreast&&lastBreast.side)||'left', lastSide:(lastDone&&lastDone.side)||'', lastSideAt:lastDone?sinceAnchor('feed',lastDone):0, amount:amount, unit:unit, notes:'', content:content, wAmount:wAmount, wUnit:wUnit, foods:[], solidAmount:'', solidUnit:'tbsp', photoData:null};
   initTargets();
   initLogWhen();
   renderFeedSheet();
@@ -7689,6 +7693,17 @@ function setFeedUnit(kind,u){
   const o=feedDraft[k.o]||{v:+feedDraft[k.a]||0,u:was};
   feedDraft[k.a]=o.u===u?o.v:(u==='oz'?Math.round(o.v/ML_PER_OZ*10)/10:Math.round(o.v*ML_PER_OZ));
   feedDraft[k.u]=u; feedDraft[k.o]=o; renderFeedSheet();
+}
+/* The side buttons open on the side she used last (openFeed), and until now nothing said so. A
+   customer test (29 Dec 2026) read the lit button as "this side next", which for a mother who
+   alternates is the wrong one every time. Say what the highlight means and leave the choice hers:
+   a fact about the last feed, never advice about this one. */
+function feedSideWord(e){ return (e&&e.method==='breast'&&e.side)?(e.side==='both'?'both':e.side):''; }
+function feedLastSideLine(){
+  const d=feedDraft; if(!d||!d.lastSide) return '';
+  if(!(d.lastSideAt>0) || now()-d.lastSideAt>86400000) return '';   // a day on it is no help with this feed
+  const w=d.lastSide==='both'?'both sides':escapeHtml(d.lastSide)+' side';
+  return `<div class="feed-last-side" id="feedLastSide" style="font-size:var(--fs-small);color:var(--ink-soft);font-weight:600;margin-top:8px">Last time: ${w}${d.lastSideAt?', '+escapeHtml(fmtSince(d.lastSideAt)):''}</div>`;
 }
 function renderFeedSheet(){
   const d=feedDraft;
@@ -7718,7 +7733,7 @@ function renderFeedSheet(){
       <button class="${d.side==='left'?'on':''}" onclick="feedDraft.side='left';renderFeedSheet()">Left</button>
       <button class="${d.side==='right'?'on':''}" onclick="feedDraft.side='right';renderFeedSheet()">Right</button>
       <button class="${d.side==='both'?'on':''}" onclick="feedDraft.side='both';renderFeedSheet()">Both</button>
-    </div></div>
+    </div>${feedLastSideLine()}</div>
     <button class="btn-primary" onclick="startFeedTimer()">Start nursing timer</button>
     <button class="btn-ghost" onclick="openPastFeed()">Or log a past feed</button>`;
   } else if(d.method==='bottle'){
@@ -7918,7 +7933,7 @@ function openPastFeed(){
       <button class="${feedDraft.side==='left'?'on':''}" onclick="feedDraft.side='left';openPastFeed()">Left</button>
       <button class="${feedDraft.side==='right'?'on':''}" onclick="feedDraft.side='right';openPastFeed()">Right</button>
       <button class="${feedDraft.side==='both'?'on':''}" onclick="feedDraft.side='both';openPastFeed()">Both</button>
-    </div></div>
+    </div>${feedLastSideLine()}</div>
     ${timeStrip('when','Time')}
     <div class="field"><label>How long?</label>
       <div class="chip-row" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">
@@ -10862,7 +10877,7 @@ function toggleQuickAction(k){
     }
     // Off only because it is early in THIS pregnancy: turning it on has to mean now, not in ten
     // weeks, and it is stamped so it does not mean now in the pregnancy after this one.
-    if(early&&state.pregnancy&&state.pregnancy.id) p.early[k]=state.pregnancy.id;
+    if(early&&pregStamp()) p.early[k]=pregStamp();
   }
   p.pick[stage]=cur; saveQuickPrefs(p);
   render(); openQuickSettings();
@@ -11286,7 +11301,7 @@ function importShowPlan(text,fileName){
   if(n){
     const ts=plan.take.map(function(e){ return e.time; });
     const a=Math.min.apply(null,ts), z=Math.max.apply(null,ts), yr=new Date(now()).getFullYear();
-    const when=function(t){ const d=new Date(t); return dayLabel(t)+(d.getFullYear()!==yr?(' '+d.getFullYear()):'')+' at '+fmtClock(t); };
+    const when=function(t){ const d=new Date(t), day=dayLabel(t); return day+(d.getFullYear()!==yr && day!=='Yesterday'?(' '+d.getFullYear()):'')+' at '+fmtClock(t); };   // on 1 January, yesterday is last year's and still just yesterday
     span=`<div class="sub" style="margin:10px 0 0">${a===z?('That one is '+escapeHtml(when(a))+'.'):('The earliest is '+escapeHtml(when(a))+'. The latest is '+escapeHtml(when(z))+'.')}</div>`;
   }
   openSheet(`<h2>What Cubby found</h2>
@@ -11973,7 +11988,30 @@ function pregApptIcsRec(){ try{ return JSON.parse(localStorage.getItem(pregApptI
 
 function pregApptIcsSet(r){ try{ if(r) localStorage.setItem(pregApptIcsKey(), JSON.stringify(r)); else localStorage.removeItem(pregApptIcsKey()); }catch(e){} }
 
-function pregApptIcsMine(){ const r=pregApptIcsRec(), p=state.pregnancy; return (r&&p&&r.pid&&r.pid===p.id)?r:null; }
+/* WHICH PREGNANCY a thing kept on this phone belongs to (customer test, 29 Dec 2026). The three keepers below
+   used to stamp and compare state.pregnancy.id. The id is never saved (store-firebase PREG_META_KEYS), so on a
+   signed-in phone it is gone at the next opening: her week markers and her visits read as somebody else's
+   ("Put my weeks in my calendar" beside "Take my week markers off my calendar"), and a quick tile she brought
+   forward was never stamped at all. A pregnancy is known by when it began (samePreg in the store goes by the
+   same thing) and whose it is. An owner of 'local' or none is the phone before sign-in and matches either way.
+   pregStamp(): what to keep. pregIsStamp(s): is that this pregnancy. pregRecMine(r): a calendar record. */
+function pregStamp(){ const p=state.pregnancy; return (p&&p.createdAt)?{c:String(p.createdAt), o:p.ownerUid||''}:null; }
+function pregIsStamp(s){
+  const n=pregStamp(); if(!n||!s||typeof s!=='object'||!s.c) return false;
+  if(s.c!==n.c) return false;
+  const loose=(x)=>!x||x==='local';
+  return loose(s.o)||loose(n.o)||s.o===n.o;
+}
+function pregRecMine(r){
+  const p=state.pregnancy; if(!r||!p) return false;
+  if(r.pk) return pregIsStamp(r.pk);
+  /* A record from before this fix carries only an id no phone kept. It is hers when it was written after
+     this pregnancy began, and the pregnancy on screen is her own: never another person's, and never the one
+     after (its beginning is later than the record). */
+  if(!r.pid||!p.createdAt||!(r.at>=p.createdAt)) return false;
+  return !p.ownerUid||p.ownerUid==='local'||p.ownerUid===myUid();
+}
+function pregApptIcsMine(){ const r=pregApptIcsRec(); return pregRecMine(r)?r:null; }
 
 function pregApptIcsText(rows,seq,gone){
   const stamp=_icsStamp(new Date());
@@ -12064,7 +12102,7 @@ function exportAntenatalSchedule(fromSheet){
     saveFile(url,'cubby-antenatal-appointments.ics', isNativeApp()?'Your appointments are ready 📅':'Saved. Open it to add the visits to your calendar 📅');
     /* Recorded only once the file is genuinely in her hands. Writing it first meant a native save
        that threw left Cubby believing a calendar held entries it had never seen. */
-    pregApptIcsSet({seq:seq, keys:keys.concat(held), until:Math.max((old&&old.until)||0, last+86400000), pid:p.id||null, at:now()});
+    pregApptIcsSet({seq:seq, keys:keys.concat(held), until:Math.max((old&&old.until)||0, last+86400000), pid:p.id||null, pk:pregStamp(), at:now()});
     setTimeout(()=>URL.revokeObjectURL(url),1500);
     // Only when this was tapped from its own sheet. From the onboarding sheet a close would take the
     // rest of setup down with it, and a render would pull the sheet out from under her.
@@ -12239,12 +12277,31 @@ function blurCountry(id){ setTimeout(function(){ var s=document.getElementById(i
    own answer to "how many weeks along are you?" came back changed, because savePregnancy stores
    36w5d as a due date 23 days out. The archive was already fixed for exactly this trap. Count the
    days she has completed and floor them. */
+/* ...and count them as CALENDAR days, not 24-hour steps (customer test, 29 Dec 2026). A picked due date is
+   stored at 08:00 local, so that a clock change or a short hop of time zone cannot push it onto the day
+   before. Counting elapsed milliseconds from it made every week turn at 8 in the morning: from midnight to
+   08:00 on the day she reached 22 weeks, home said "Week 21" beside "18 weeks to go", and days-to-go, which
+   rounded, had already turned at 8 the evening before. Three numbers on one screen, three different moments.
+   Now there is one count, pregDaysDone(), in whole local days, and the week, days to go, pregWeekStart (the
+   calendar markers) and the 37-week card all read it, so they change together, at her local midnight.
+   Day 0 is 280 calendar days before the due DATE, never dueDate minus 280*24h: across a clock change that
+   instant can sit an hour over a midnight, and the week and the days left would then disagree by one. */
+function pregCalDays(a,b){ return Math.round((dayStartMs(b)-dayStartMs(a))/86400000); }
+/* The start of the local day `days` calendar days from t's day. Through dayStartMs once more: where t's own
+   day has no midnight (Cairo, Beirut, Santiago on the night the clocks go forward) its start is 01:00, and
+   setDate would carry that 01:00 onto every other day. */
+function pregDayShift(t,days){ const d=new Date(dayStartMs(t)); d.setDate(d.getDate()+days); return dayStartMs(d.getTime()); }
+// 08:00 on that day: the hour every picked pregnancy date is stored at.
+function pregDayAt8(t,days){ const d=new Date(pregDayShift(t,days)); d.setHours(8,0,0,0); return d.getTime(); }
+function pregDaysDone(){
+  const p=state.pregnancy; if(!p) return null;
+  if(p.dueDate) return 280-pregCalDays(now(), p.dueDate);
+  if(p.lmp) return pregCalDays(p.lmp, now());
+  return null;
+}
 function pregWeek(){
-  const p=state.pregnancy; if(!p) return 1;
-  let wk;
-  if(p.dueDate) wk = Math.floor((PREG_TERM-(p.dueDate-now()))/PREG_MS_WEEK);
-  else if(p.lmp) wk = Math.floor((now()-p.lmp)/PREG_MS_WEEK);
-  else wk = 1;
+  const done=pregDaysDone();
+  const wk = done==null ? 1 : Math.floor(done/7);
   return Math.max(1, Math.min(42, wk));
 }
 function pregTri(){ return (window.PREG?PREG.tri(pregWeek()):1); }
@@ -12259,7 +12316,7 @@ function pregSizeLine(size,startsSentence){
   return (startsSentence?'About':'about')+' the size of '+article+size;
 }
 function pregDueLabel(){ const p=state.pregnancy; if(!p||!p.dueDate) return ''; return new Date(p.dueDate).toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'}); }
-function pregDaysToGo(){ const p=state.pregnancy; if(!p||!p.dueDate) return null; return Math.round((p.dueDate-now())/86400000); }
+function pregDaysToGo(){ const p=state.pregnancy; if(!p||!p.dueDate) return null; return pregCalDays(now(), p.dueDate); }
 function pregCountryKey(c){ c=c||(state.pregnancy&&state.pregnancy.country)||detectCountry(); return (window.PREG&&PREG.antenatal[c])?c:'generic'; }
 /* One gentle, week-appropriate "what's next" nudge so the mother never has to wonder if she's on track. */
 function pregNextAction(){
@@ -12548,7 +12605,7 @@ function pregWeeksStillArriving(){ const r=pregWeeksIcsRec(); return !!r && (r.u
 /* The record survives pregClear() on purpose, so it outlives the pregnancy that wrote it. That means
    it can also outlast it: without this check a brand new pregnancy was told "your weeks are in your
    calendar" when she had added nothing at all. */
-function pregWeeksIcsMine(){ const r=pregWeeksIcsRec(), p=state.pregnancy; return (r&&p&&r.pid&&r.pid===p.id)?r:null; }
+function pregWeeksIcsMine(){ const r=pregWeeksIcsRec(); return pregRecMine(r)?r:null; }
 /* Markers still to come that the sheet on the pregnancy Home can no longer reach: after a birth,
    after the week count ran out, after a loss, or when the record belongs to a pregnancy that is not
    this one. Exactly the cases where the take-back has to be a door of its own. */
@@ -12563,8 +12620,9 @@ function pregWeeksStranded(){
    arithmetic pregApptDate has always used for the visits sitting beside these markers. */
 function pregWeekStart(n){
   const p=state.pregnancy; if(!p) return null;
-  if(p.dueDate) return p.dueDate - (40-n)*PREG_MS_WEEK;
-  if(p.lmp) return p.lmp + n*PREG_MS_WEEK;
+  // The local midnight week n begins on: the exact instant pregWeek() first answers n (pregDaysDone).
+  if(p.dueDate) return pregDayShift(p.dueDate, -(40-n)*7);
+  if(p.lmp) return pregDayShift(p.lmp, n*7);
   return null;
 }
 /* Weeks still ahead of her, and only the ones the book has words for: PREG.weeks starts at 4, so a
@@ -12656,7 +12714,8 @@ function pregWeeksIcsText(wks,seq){
   const stamp=_icsStamp(new Date()), pad=n=>String(n).padStart(2,'0');
   const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Cubby//Pregnancy//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH'];
   wks.forEach(function(n){
-    const s=new Date(pregWeekStart(n)), e=new Date(pregWeekStart(n)+86400000);
+    // The day after, by the calendar: midnight plus 24 hours is still the same date on the day the clocks go back.
+    const s=new Date(pregWeekStart(n)), e=new Date(pregDayShift(pregWeekStart(n),1));
     const w=PREG.weeks[n]||{}, title='Week '+n+(w.size?' · '+pregSizeLine(w.size):'');
     L.push('BEGIN:VEVENT',
       'UID:'+pregWeekUid(n),
@@ -12690,7 +12749,7 @@ function exportPregWeeks(){
     /* Recorded only once the file is actually in her hands. Writing it first meant a native save
        that threw left Cubby telling her the weeks were in a calendar that had never seen them. */
     pregWeeksIcsSet({seq:seq, wks:all, from:all[0], to:all[all.length-1],
-      until:Math.max((old&&old.until)||0, last+86400000), pid:(state.pregnancy||{}).id||null, at:now()});
+      until:Math.max((old&&old.until)||0, last+86400000), pid:(state.pregnancy||{}).id||null, pk:pregStamp(), at:now()});
     setTimeout(()=>URL.revokeObjectURL(url),1500);
     closeSheet(); render();
   }catch(e){ toast('Could not add to calendar'); }
@@ -14061,7 +14120,8 @@ function archiveBornPregnancy(prev){
      (36+5, preterm) into "37 weeks", which is the term threshold, so the rounding itself changed
      her birth story. Floor the days instead. */
   const bornAt=prev.birthAt||null;
-  const gestDays=(bornAt&&prev.dueDate)?(280-((prev.dueDate-bornAt)/86400000)):0;
+  // The same calendar days her screen counted (pregDaysDone): born at 02:00 on her 37-week day is 37, not 36.
+  const gestDays=(bornAt&&prev.dueDate)?(280-pregCalDays(bornAt, prev.dueDate)):0;
   const wksAtBirth=gestDays?Math.max(20,Math.min(43,Math.floor(gestDays/7))):40;
   const entry=Object.assign({ id:uid(), ownerUid:prev.ownerUid||null,
     endedAt:bornAt||now(), weeks:wksAtBirth, loss:false,
@@ -14097,7 +14157,9 @@ function savePregnancy(){
     const w=parseInt(($('#pgWeeks')||{}).value||pregDraft.weeks);
     if(!w||w<4||w>42){ toast('How many weeks along are you?'); return; }
     const dd=Math.max(0,Math.min(6,parseInt(($('#pgDays')||{}).value||pregDraft.days)||0));
-    lmp=now()-(w*7+dd)*86400000; dueDate=lmp+PREG_TERM;
+    /* Whole calendar days, at 08:00 like a picked date. now() minus so many 24-hour days landed an hour off
+       across a clock change, and typed near midnight that was another day: "22 weeks 0 days" came back 21w6d. */
+    lmp=pregDayAt8(now(), -(w*7+dd)); dueDate=pregDayAt8(now(), 280-(w*7+dd));
   } else {
     const dv=($('#pgDate')||{}).value;
     if(!dv){ toast('Pick a date first'); return; }
