@@ -302,7 +302,7 @@ let SERVED = MINE || '', PAGE = ''; // what the pages get in place of this check
       await A.evaluate(() => window.LL.matSetShared('health', [])); await saved(A); const l = await read(F.at('health')); ok(say + 'one less goes without', same(l.sharedWith, []) && same(l.by, h.by), [l.sharedWith, l.by, h.by]);
       if (!first) { // what a start itself sends, before anything else goes out
         await A.evaluate(() => { const P = window.firebase.firestore.DocumentReference.prototype, set = P.set; window.__sets = {}; P.set = function (d) { window.__sets[this.path.split('/').pop() === state.pregnancy.ownerUid ? 'journey' : this.path.split('/').pop()] = (d.by || {}).of; return set.apply(this, arguments); }; endPregnancy(false); });
-        ok('(BY: it is closed)', !!(await until(async () => !(await read(F.at('journey'))), 20000))); await start(F, A); const sent = await A.evaluate(() => [Number(state.pregnancy.createdAt), window.__sets]); ok(say + 'the next one, in every part that a start makes', sent[0] > its && HERS.every((c) => sent[1][c] === sent[0]), sent);
+        ok('(BY: it is closed)', !!(await until(async () => !(await read(F.at('journey'))), 20000))); ok('(BY: and her phone has heard that none is there, so the next one may start)', !!(await ready(A))); await start(F, A); const sent = await A.evaluate(() => [Number(state.pregnancy.createdAt), window.__sets]); ok(say + 'the next one, in every part that a start makes', sent[0] > its && HERS.every((c) => sent[1][c] === sent[0]), sent);
       }
       await bye(A, B);
     }
