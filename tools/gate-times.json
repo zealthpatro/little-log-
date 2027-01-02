@@ -34,6 +34,7 @@
     "ask-card-taps": 13,
     "ask-emergency": 36.4,
     "ask-index": 0.1,
+    "ask-urgent-words": 1,
     "auth-gapi-bound": 5.7,
     "auth-gapi-redirect": 0,
     "avatar": 7.5,
