@@ -40,7 +40,7 @@ function phone() {
   const ctx = {
     state: { events: [{ id: 'eA', type: 'diaper', kind: 'wet', time: 5000, authorId: 'olive' }], meds: [], babies: [], settings: {} },
     knownEvents: {}, serverAuthor: {}, unackedEv: {}, blobOut: 0, outboxSaved: false, replayEv: null, replayHold: null, blobBase: null,
-    replayLater: null, blobHeld: 0, askTurn: 0, asking: false, askFails: 0, askTimer: null, leavingNow: false, outboxAt: '', hhAppSer: null, askFamily() {}, deletingHere: () => false,
+    replayLater: null, blobHeld: 0, askTurn: 0, asking: false, askFails: 0, askTimer: null, leavingNow: false, outboxAt: '', outboxFrom: 'me', placeGone: false, hhAppSer: null, askFamily() {}, deletingHere: () => false,
     pushTimer: null, pushWhenHydrated: false, hhHydrated: true, lastHhSig: null, pregOwner: null,
     auth: { currentUser: { uid: 'olive' } }, signedInAs: 'olive',
     window: { LL: { role: 'caregiver', members: { olive: 'caregiver' }, memberInfo: {}, serverTimestamp: () => 'TS' }, toast: (m) => toasts.push(m) },

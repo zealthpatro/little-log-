@@ -6,7 +6,7 @@
  * attribute, and a dose typed as free text was printed raw into the page. A component closes both doors
  * at once (ids travel as data, words are escaped), but only if it keeps closing them.
  * Nothing on screen changes when the escaping quietly loosens, when a token check loses its anchor, or
- * when someone hand-writes a fourteenth pill with an onclick in it. It just waits for the first odd id.
+ * when someone hand-writes a fifteenth pill with an onclick in it. It just waits for the first odd id.
  *
  * So this states the contract in its own words and holds the component to it:
  *   - every word a pill prints is escaped, and the only tags in a pill are the component's own
@@ -48,7 +48,7 @@ const SELF_TEST = process.argv.includes('--self-test');
 // fever, visit, month, poster and child, the four consentBanners, and pregWeeksLeftAlert. A pill added or
 // removed changes this on purpose: edit the number here in the same commit and name the pill in the
 // commit message. It is fixed so that a pill cannot appear or vanish without someone deciding it did.
-const EXPECTED_CALLS = 13;
+const EXPECTED_CALLS = 14;
 const DEFAULT_TOKEN = 'line';
 // Hand-written inline handlers in app/index.html (on[a-z]+="...", so onclick, oninput, onchange and
 // onkeydown alike) whose text interpolates a value with ${...}. 284 before the AlertPill migration, 276
@@ -76,6 +76,8 @@ const PASS_THROUGH = {
   confirmLogout: 0, requestExport: 0, openImport: 0, openDeleteRequest: 0, openGuardians: 0, openDeleteAccount: 0,
   // the ask cards (askCard): the coach mark's Got it and the install card's Not now
   dismissCoach: 1, dismissTip: 1,
+  // the word about our terms (termsNote): Read them and Close
+  termsRead: 0, termsClose: 0,
   // the Health log sheets' chips (chipRow): symptom, doctor type, visit reason and doctor, today I noticed
   pickSymptom: 1, pickDocRole: 1, pickVisitReason: 1, pickVisitDoctor: 1, toggleVisitNewDoctor: 0, toggleObsChip: 1,
   // the segmented controls (segRow): Log and Album's tabs, On and Off in settings, one of two or three
@@ -101,7 +103,7 @@ const COMPOSITE = ['openMonthCard', 'openVaccines', 'openDen', 'openFamily', 'op
 // Every handler a UI_ACTIONS entry may reach. Each is stubbed as a recorder.
 const HANDLERS = ['logDose', 'snoozeMedAlert', 'dismissMedAlert', 'go', 'render', 'openTemp', 'openFeverSafetyNet',
   'openVisitSummary', 'openMemoryCard', 'dismissTip', 'openPosterOffer', 'dismissPosterOffer', 'ackChild',
-  'openWeeksTakeBack', 'openConsentReview', 'downloadExport', 'ackDecline',
+  'openWeeksTakeBack', 'openConsentReview', 'downloadExport', 'ackDecline', 'termsRead', 'termsClose',
   'openAppearance', 'addToHomeScreen', 'closeSheet', 'goDen', 'openBabySheet', 'openPregArchive', 'openBabyProfile',
   'openPro', 'shareCubby', 'openReminders', 'openQuickSettings', 'openMoodNote', 'openLogBP', 'openTrash',
   'openDataSheet', 'confirmLogout', 'requestExport', 'openImport', 'openDeleteRequest', 'openGuardians', 'openDeleteAccount',
@@ -819,7 +821,7 @@ const MUTATIONS = [
   ['a new oninput string interpolates a value', 18, swap('oninput="askType(this.value)"', 'oninput="askType(this.value,\'${b.id}\')"')],
   ['the dose pill passes its due raw again', 19, swap("act:'snoozeMedAlert', args:[m.id,dueArg]", "act:'snoozeMedAlert', args:[m.id,due]")],
   ['the finite guard is dropped', 19, swap('const dueArg = Number.isFinite(due) ? due : String(due);', 'const dueArg = due;')],
-  ['a fourteenth call site', 20, swap("  al['preg-weeks'] += pregWeeksLeftAlert();", "  al['preg-weeks'] += pregWeeksLeftAlert();\n  al.child += alertPill({edge:'star', glyph:'🌱', title:'x', sub:'', acts:[{label:'Lovely', act:'ackChild'}]});")]
+  ['a fifteenth call site', 20, swap("  al['preg-weeks'] += pregWeeksLeftAlert();", "  al['preg-weeks'] += pregWeeksLeftAlert();\n  al.child += alertPill({edge:'star', glyph:'🌱', title:'x', sub:'', acts:[{label:'Lovely', act:'ackChild'}]});")]
 ];
 
 function selfTest(src) {

@@ -124,6 +124,9 @@ const TREE = [
   /* The iOS launch smoke grades the NEWEST installed iOS runtime, never an older one with an iPhone on it. */
   { name: 'ios-sim-pick',   cmd: ['node', 'tools/ios_sim_pick.js', '--self-test'] },
   { name: 'deploy-excl',    cmd: ['node', 'tools/deploy_exclusion_check.js', '--self-test'] },
+  /* What ships is a built copy of this tree (tools/build_site.js): our comments out, nothing else changed. Every
+     other gate grades the source, so this one holds the two together. */
+  { name: 'build-site',     cmd: ['node', 'tools/build_site_check.js', '--self-test'] },
   /* The guard that keeps gates out of ~/Downloads, and the helper that sends their files elsewhere. */
   { name: 'downloads-guard', cmd: ['node', 'tools/gates.js', '--self-test-downloads'] },
   { name: 'gate-downloads',  cmd: ['node', 'tools/gate_downloads.js', '--self-test', 'url'] },
@@ -300,6 +303,8 @@ const TREE = [
   { name: 'quick-minweek',   cmd: ['node', 'tools/quick_minweek_check.js', 'url'] },
   { name: 'preg-bp-row',     cmd: ['node', 'tools/preg_bp_row_check.js', 'url'] },
   { name: 'cycle-median',    cmd: ['node', 'tools/cycle_median_check.js', 'url'] },
+  /* Customer test, 29 Dec 2026: the feed sheet says which side was last (and home carries it). */
+  { name: 'first-ten',       cmd: ['node', 'tools/first_ten_minutes_check.js', 'url'] },
   { name: 'preg-weeks-cal',  cmd: ['node', 'tools/preg_weeks_cal_check.js', 'url'] },
   { name: 'preg-fruit',      cmd: ['node', 'tools/preg_fruit_check.js', 'url'] },   // every week has its painting within budget, none precached; none after a loss, kept memories in words
   /* Words a parent reads: "an apple" not "a apple" on every size surface, the .ics included; the memory
@@ -339,6 +344,7 @@ const TREE = [
   { name: 'pump-stash',      cmd: ['node', 'tools/pump_stash_check.js', 'url'] },
   { name: 'solids',          cmd: ['node', 'tools/solids_structured_check.js', 'url'] },
   { name: 'csv-import',      cmd: ['node', 'tools/csv_import_check.js', 'url'] },
+  { name: 'csv-import-jan1', cmd: ['node', 'tools/csv_import_check.js', 'url', '--on=2026-01-01'] },   // the same on a New Year's Day, when yesterday is last year's
   { name: 'manifest-shots',  cmd: ['node', 'tools/manifest_shots_check.js', 'url'] },
   { name: 'precon-shared',   cmd: ['node', 'tools/precon_shared_check.js', 'url'] },
   { name: 'preg-proof',      cmd: ['node', 'tools/preg_proof_line_check.js', 'url'] },
@@ -357,6 +363,10 @@ const TREE = [
   { name: 'vax-calendar',   cmd: ['node', 'tools/vax_calendar_check.js', 'url'] },
   { name: 'homelogs',       cmd: ['node', 'tools/homelogs_gate.js', 'url'] },
   { name: 'offline',        cmd: ['node', 'tools/offline_gate.js', 'url'] },
+  /* The built copy (what ships) in Chrome: every page the same document as its source, and the app boots the same.
+     It serves both trees itself, so it ignores the url, which marks it as a browser gate. */
+  { name: 'built-file',     cmd: ['node', 'tools/built_file.js', '--self-test'] },   // "is this commit live?" asks what it serves, on both sides of the built deploy
+  { name: 'built-app',      cmd: ['node', 'tools/build_site_check.js', '--browser', 'url'] },
   /* Nunito Sans and Fraunces are kept from the first open and after every release, in a real Chrome with the server
      gone; a font answering 500 or never answering does not hold up a new version. Seen red on bd7284b3 (#130), and
      on four breaks: the fonts put in ASSETS, no time limit, a cached fonts.css trusted, a 500 kept. Its own
@@ -403,6 +413,7 @@ const TREE = [
   { name: 'recently-deleted-purge', cmd: ['node', 'test/recently-deleted-purge.test.js'] }, // removing and clearing photos: who may delete what, and what waits in Recently deleted
   { name: 'blob-clobber',   cmd: ['node', 'test/blob-clobber.test.js'] },
   { name: 'glucose-unit',   cmd: ['node', 'test/glucose-unit.test.js', '--self-test'] }, // a glucose reading keeps the unit it was taken in: the visit report, the list of readings, and as it is saved
+  { name: 'end-sheet',      cmd: ['node', 'test/end-sheet.test.js', '--self-test'] }, // the closing sheet closes the pregnancy it was opened on, never one that took its place while it was up
   { name: 'half-typed',     cmd: ['node', 'test/half-typed.test.js', '--self-test'] }, // an allergy half typed for one child is never in another child's box, nor a due date typed earlier in a form opened now
   { name: 'blob-merge',     cmd: ['node', 'test/blob-merge.test.js'] },     // a pending edit survives a snapshot: the real merge, hold and re-baseline
   { name: 'kept-list',      cmd: ['node', 'test/kept-list.test.js'] },      // what she keeps after a pregnancy, on more than one device: each sends its own changes, entry by entry (with its broken copies)
@@ -503,6 +514,9 @@ const TREE = [
   /* One card at a time on Home, and the contextual prompts (boards 6 and 7A): one proactive card, live state
      never rationed, one prompt a day, quiet hours, fever days, Not-now twice. Seen red on main 747bfdfe. */
   { name: 'home-one-card',  cmd: ['node', 'test/home-one-card.test.js', 'url'] },
+  /* "We've updated our terms": once, for whoever was here before; and the note's date is the date on terms/. */
+  { name: 'terms-note',     cmd: ['node', 'test/terms-note.test.js', 'url'] },
+  { name: 'terms-note-mut', cmd: ['node', 'test/terms-note.test.js', 'url', '--self-test'], mut: mutOf('test/terms-note.test.js', MUT_APP, 'terms/index.html', 'privacy/index.html'), mutOnly: true },
   /* "The default config renders the same home as before, and a locked widget survives any config" (ADR-001 item 5,
      step C; steps A and B are tools/config_check.js and the markers in renderHome). 16 fictional households boot in a
      real browser under every document (none, the compiled defaults, broken, refused noise including own "__proto__"
@@ -615,6 +629,7 @@ TREE.push(
   { name: 'shard',          cmd: ['node', 'tools/shard.js', '--self-test'] },
   /* Every browser gate finds Chrome through CHROME_PATH, so it runs on CI's Linux as on the Mac (item 4). */
   { name: 'chrome-path',    cmd: ['node', 'tools/chrome_path_check.js', '--self-test'] },
+  { name: 'try-gates',      cmd: ['node', 'tools/try_gates.js', '--self-test'] },
   /* A real push from a LINKED worktree leaves the shared repository byte-identical (no gate inherits GIT_DIR). */
   { name: 'prepush-worktree', cmd: ['node', 'test/prepush-worktree.test.js'] },
   /* The nightly bug-bash's verdict, board line and open-findings ledger, over synthetic nights in a temp dir. */
@@ -772,6 +787,7 @@ const EMU_GATES = [
   { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },             // Join the family offline: the card, not an endless loader, and the join still lands
   { name: 'onboard-story-emu', self: ['node', 'test/onboard-story-emulator.test.js'] },   // the first open signed in for real: sign-in, first log, invite join by field path (seen red on a whole-field memberInfo overwrite)
   { name: 'blob-sync', self: ['node', 'test/blob-sync.test.js'] },       // two phones keep every blob edit: lost update, legacy pregnancy, undefined (real rules)
+  { name: 'preg-which-emu', self: ['node', 'test/preg-which-emulator.test.js'] }, // signed in, after a reload: her week markers, her visits and an early tile are still this pregnancy's (the id is never saved)
   { name: 'quick-close-emu', self: ['node', 'test/quick-close-emulator.test.js'] }, // a reload 40 ms after logging keeps the entry, and after correcting an unanswered one keeps the correction (real rules, real IndexedDB)
   { name: 'local-author-sync-emu', self: ['node', 'test/local-author-sync-emulator.test.js'] }, // an entry authored local still syncs; an owner's edit keeps the caregiver as author (real rules)
   { name: 'preg-photo-private-emu', self: ['node', 'test/preg-photo-private-emulator.test.js'] }, // 05: a pregnancy photo is saved privately or not at all: a refused write, a photo too big, no connection then a reload, an account switch mid-save, and an older build's circle copy each leave nothing in the circle's photos at any moment, link nothing that did not save, and keep the draft (real client, real rules)
@@ -791,6 +807,16 @@ const EMU_GATES = [
   { name: 'archive-whole-record-emu', self: ['node', 'test/archive-whole-record-emulator.test.js'] }, // a pregnancy that ended in a birth is kept whole when the next one starts, on the server and on her phone (real client, real rules)
   { name: 'archive-whole-record-mut1', self: ['node', 'test/archive-whole-record-emulator.test.js', '--self-test', '--part=1/2'], mut: mutOf('test/archive-whole-record-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'archive-whole-record-mut2', self: ['node', 'test/archive-whole-record-emulator.test.js', '--self-test', '--part=2/2'], mut: mutOf('test/archive-whole-record-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'who-may-see-emu', self: ['node', 'test/who-may-see-emulator.test.js', '--part=1'] }, // who may see her pregnancy and each part of her health is what she tapped last, on any of her phones, and what she closed stays closed (real client, real rules)
+  { name: 'who-may-see-emu2', self: ['node', 'test/who-may-see-emulator.test.js', '--part=2'] },
+  { name: 'who-may-see-emu3', self: ['node', 'test/who-may-see-emulator.test.js', '--part=3'] },
+  { name: 'who-may-see-emu4', self: ['node', 'test/who-may-see-emulator.test.js', '--part=4'] }, // she starts a new one, by any door, on any of her phones: it is made whole, and nothing she has is written over (parts 4 and 5)
+  { name: 'who-may-see-emu5', self: ['node', 'test/who-may-see-emulator.test.js', '--part=5'] },
+  { name: 'who-may-see-mut', self: ['node', 'test/who-may-see-emulator.test.js', '--self-test', '--part=1'], mut: mutOf('test/who-may-see-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'who-may-see-mut2', self: ['node', 'test/who-may-see-emulator.test.js', '--self-test', '--part=2'], mut: mutOf('test/who-may-see-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'who-may-see-mut3', self: ['node', 'test/who-may-see-emulator.test.js', '--self-test', '--part=3'], mut: mutOf('test/who-may-see-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'who-may-see-mut4', self: ['node', 'test/who-may-see-emulator.test.js', '--self-test', '--part=4'], mut: mutOf('test/who-may-see-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'who-may-see-mut5', self: ['node', 'test/who-may-see-emulator.test.js', '--self-test', '--part=5'], mut: mutOf('test/who-may-see-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'children-list-emu', self: ['node', 'test/children-list-emulator.test.js'] }, // two phones open: a change to the children list stays, with and without signal, and no phone sends the list by itself; every child keeps its bear (real client, real rules)
   { name: 'children-list-mut', self: ['node', 'test/children-list-emulator.test.js', '--self-test'], mut: mutOf('test/children-list-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'saves-ask-first-emu', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=1/5'] }, // two phones change the same part of the family's record: both changes stay, with and without signal, with a second tab, and when the page dies (real client, real rules)
@@ -803,10 +829,14 @@ const EMU_GATES = [
   { name: 'saves-ask-first-mut3', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=3/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'saves-ask-first-mut4', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=4/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'saves-ask-first-mut5', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=5/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'closed-tab-emu', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=closed'] }, // what a closed tab left is taken up once, whole, by one of the others, whatever they read late and whoever dies in between (real client, real rules, real tabs)
+  { name: 'closed-tab-mut', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=closed'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'links-tidy-emu', self: ['node', 'test/links-tidy-emulator.test.js'] }, // tidying her invite links holds nothing up, and a used link is still tidied away (real client, real rules)
   { name: 'links-tidy-mut', self: ['node', 'test/links-tidy-emulator.test.js', '--self-test'], mut: mutOf('test/links-tidy-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'close-offline', self: ['node', 'test/close-offline-emulator.test.js'] }, // a pregnancy she closes with no signal stays closed after Cubby closes too: server, her phone, her second phone
   { name: 'close-offline-mut', self: ['node', 'test/close-offline-emulator.test.js', '--self-test'], mut: mutOf('test/close-offline-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'terms-note-emu', self: ['node', 'test/terms-note-emulator.test.js'] }, // closed on one phone, the word about our terms is not said on her other one (real SDK, real rules, real sign-up dates)
+  { name: 'terms-note-emu-mut', self: ['node', 'test/terms-note-emulator.test.js', '--self-test'], mut: mutOf('test/terms-note-emulator.test.js', MUT_APP, 'terms/index.html'), mutOnly: true },
   { name: 'second-tab-emu', self: ['node', 'test/second-tab-emulator.test.js'] }, // her health and her journey open in a second Cubby tab, and stay shut there on a copy older than the server's (real SDK, real rules, real tabs)
   { name: 'second-tab-mut', self: ['node', 'test/second-tab-emulator.test.js', '--self-test'], mut: mutOf('test/second-tab-emulator.test.js', MUT_APP), mutOnly: true },
   /* Lane B (Nov 2026 review D1, D4, P4): no caregiver can read a live link token; two deletions at

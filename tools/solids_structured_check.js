@@ -57,6 +57,8 @@ const datedOk = (s, t, wantYear) => {
   const hasYear = /(^|\D)(19|20)\d{2}(\D|$)/.test(s);
   return s.indexOf(shortMonth(t)) >= 0 && dayRe.test(s) && hasYear === !!wantYear;
 };
+/* The app leaves the year out only while it is this year's. In January an entry of some days ago is last year's. */
+const yearShown = (t, at) => new Date(t).getFullYear() !== new Date(at || Date.now()).getFullYear();
 
 if (process.argv.indexOf('--self-test') >= 0) {
   const T = [];
@@ -67,6 +69,9 @@ if (process.argv.indexOf('--self-test') >= 0) {
   T.push(['a stray year fails the no-year case', datedOk('First tried Sep 2, 2024', t1, false) === false]);
   T.push(['a missing year fails the year case', datedOk('Sep 22', LONG_AGO, true) === false]);
   T.push(['the year case passes with its year', datedOk('Sep 22, ' + (YEAR_NOW - 2), LONG_AGO, true) === true]);
+  const jan1 = new Date(YEAR_NOW, 0, 1, 12).getTime(), jan20 = new Date(YEAR_NOW, 0, 20, 12).getTime();
+  T.push(['nine days before 1 January wants its year', yearShown(jan1 - 9 * DAY, jan1) === true]);
+  T.push(['nine days before 20 January does not', yearShown(jan20 - 9 * DAY, jan20) === false]);
   // The old assertion this replaces: indexOf of the day number, which cannot tell these apart.
   T.push(['the substring test it replaces would have passed the wrong day', 'First tried Sep 20'.indexOf('2') > 0]);
   T.forEach((t) => { if (t[1]) { pass++; console.log('  ok   ' + t[0]); } else { fail++; console.log('  FAIL ' + t[0]); } });
@@ -189,7 +194,7 @@ const solidEv = (id, over) => Object.assign({ id: id, type: 'feed', method: 'sol
     await load(seed({ events: [solidEv('s1', { notes: 'Egg, Banana', time: now - 9 * DAY })] }));
     const p = await panel();
     ok('an old notes-only entry still answers the question', /^First tried/.test(whenOf(p, 'Egg')), p.rows);
-    ok('and it is dated from the entry, not from today', datedOk(whenOf(p, 'Egg'), now - 9 * DAY, false), { got: whenOf(p, 'Egg'), expect: shortMonth(now - 9 * DAY) + ' ' + new Date(now - 9 * DAY).getDate() });
+    ok('and it is dated from the entry, not from today', datedOk(whenOf(p, 'Egg'), now - 9 * DAY, yearShown(now - 9 * DAY)), { got: whenOf(p, 'Egg'), expect: shortMonth(now - 9 * DAY) + ' ' + new Date(now - 9 * DAY).getDate() });
     ok('exactly one allergen comes out of it', firstTried(p).length === 1, p.rows);
   }
 
@@ -210,8 +215,8 @@ const solidEv = (id, over) => Object.assign({ id: id, type: 'feed', method: 'sol
     ] }));
     const p = await panel();
     // No self-neutralising disjunct: this is the old date, spelled out, or it is a failure.
-    ok('a second helping does not overwrite the first date', datedOk(whenOf(p, 'Egg'), now - 40 * DAY, false), { got: whenOf(p, 'Egg'), expect: shortMonth(now - 40 * DAY) + ' ' + new Date(now - 40 * DAY).getDate() });
-    ok('and it is not the recent one', !datedOk(whenOf(p, 'Egg'), now - 2 * DAY, false), whenOf(p, 'Egg'));
+    ok('a second helping does not overwrite the first date', datedOk(whenOf(p, 'Egg'), now - 40 * DAY, yearShown(now - 40 * DAY)), { got: whenOf(p, 'Egg'), expect: shortMonth(now - 40 * DAY) + ' ' + new Date(now - 40 * DAY).getDate() });
+    ok('and it is not the recent one', !datedOk(whenOf(p, 'Egg'), now - 2 * DAY, yearShown(now - 2 * DAY)), whenOf(p, 'Egg'));
   }
 
   console.log('\n6. correcting the entry takes the date back with it');
@@ -248,7 +253,7 @@ const solidEv = (id, over) => Object.assign({ id: id, type: 'feed', method: 'sol
     ok('her words are stored exactly as she typed them', r.notes === 'Egg - came out in a rash on her chin', r);
     ok('and the egg is still tagged as egg', !!r.foods && r.foods.some((f) => f.a === 'egg'), r.foods);
     const p = await panel();
-    ok('the panel still knows when egg was first tried', datedOk(whenOf(p, 'Egg'), now - 30 * DAY, false), { got: whenOf(p, 'Egg'), rows: p.rows });
+    ok('the panel still knows when egg was first tried', datedOk(whenOf(p, 'Egg'), now - 30 * DAY, yearShown(now - 30 * DAY)), { got: whenOf(p, 'Egg'), rows: p.rows });
     ok('and the doctor page still carries the allergen block', /Allergens introduced/.test(r.summary), r.summary.slice(-300));
     ok('with the egg named on it', /Allergens introduced[^\n]*Egg/.test(r.summary), (r.summary.split('\n').filter((l) => /Allergens introduced/.test(l))[0] || ''));
 
@@ -302,7 +307,7 @@ const solidEv = (id, over) => Object.assign({ id: id, type: 'feed', method: 'sol
     }));
     const p = await panel();
     ok('solids turned off does not hide what was already logged', p.present && p.rows.length === 9, p);
-    ok('and the date is still the one it was', datedOk(whenOf(p, 'Egg'), now - 5 * DAY, false), whenOf(p, 'Egg'));
+    ok('and the date is still the one it was', datedOk(whenOf(p, 'Egg'), now - 5 * DAY, yearShown(now - 5 * DAY)), whenOf(p, 'Egg'));
   }
 
   console.log('\n11. the other baby\'s plate is not this baby\'s history');
