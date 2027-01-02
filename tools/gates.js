@@ -114,6 +114,7 @@ const TREE = [
   /* Claims the app does not keep (item-by-item sharing, 170 countries, export for everyone). */
   { name: 'claims-truth',   cmd: ['python3', 'tools/claims_truth_check.py'] },
   { name: 'claims-truth-red', cmd: ['python3', 'tools/claims_truth_check.py', '--self-test'] },
+  { name: 'safe-sleep-words', cmd: ['node', 'tools/safe_sleep_words_check.js', '--self-test'] }, // the cot stays flat and clear; under three months the fever line is 38
   /* Clinical lock: a health page's words change only with 2+ clinician sign-offs at the new hash
      (docs/clinical-review/approved.json; reviewer details stay private in $CUBBY_SIGNOFFS) or a 14-day
      safety fix (docs/clinical-review/safety-fixes.json); other pages hold at tools/clinical-lock-baseline.json. */
