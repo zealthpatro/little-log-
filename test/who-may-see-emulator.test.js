@@ -17,6 +17,8 @@
  *   TAP   she logs something and taps who may see it in the same moment, with a signal and without: both hold, there and here.
  *   NEW   a part the server has no record of: her first entry in it on phone A, while on phone B she adds him to it and logs
  *         something else: he stays on, and both are there. Nothing is written for a part with nothing in it.
+ *   SAYS  her tap says which pregnancy it is for, of her journey and of each part, one without a record too; taking a person off
+ *         says nothing, and is taken whenever it arrives.
  *   GONE  the same, and on phone B she closes the pregnancy: no part of it is on the server again, not the tapped one either.
  *   HELD  her own journey's listener is refused and listens again: "not there" from what the phone holds takes nothing off the
  *         screen, from the server it does.
@@ -114,7 +116,7 @@ const HERS = ['journey', 'health', 'careteam', 'conditions', 'mood'], SHOWN = HE
 const ONLY = (process.env.SEEN_ONLY || '').split(',').filter(Boolean), OLD = process.env.SEEN_OLD, MINE = process.env.SEEN_STORE && fs.readFileSync(process.env.SEEN_STORE, 'utf8');
 
 // The app's own lines, broken one at a time, and the rows each must turn red.
-const PARTS = { 1: ['OFF', 'ON', 'END', 'DAY'], 2: ['COLD1', 'COLD2', 'ADD', 'TAP', 'LINE1', 'LINE2', 'LINE3', 'LINE4', 'OLD', 'BACK'], 3: ['NEW', 'GONE', 'HELD', 'NEXT1', 'NEXT2', 'ONCE', 'CUT', 'SHUT1', 'SHUT2', 'START', 'MOVE', 'MOVE2', 'AGAIN'],
+const PARTS = { 1: ['OFF', 'ON', 'END', 'DAY'], 2: ['COLD1', 'COLD2', 'ADD', 'TAP', 'SAYS', 'LINE1', 'LINE2', 'LINE3', 'LINE4', 'OLD', 'BACK'], 3: ['NEW', 'GONE', 'HELD', 'NEXT1', 'NEXT2', 'ONCE', 'CUT', 'SHUT1', 'SHUT2', 'START', 'MOVE', 'MOVE2', 'AGAIN'],
   4: ['EARLY1', 'EARLY2', 'EARLY3', 'LATE1', 'LATE2', 'LATE3', 'HALF1', 'HALF2', 'MOOD1', 'CLOCK'], 5: ['DOOR1', 'DOOR2', 'DOOR3', 'DOOR4', 'DOOR5', 'DOOR6', 'DOOR7', 'DOOR8', 'TAB1', 'TAB2', 'TAB3'] };
 const PART = PARTS[(process.argv.find((a) => a.startsWith('--part=')) || '').slice(7)] || null;
 const OWN = [
@@ -131,8 +133,9 @@ const OWN = [
   ['what is opened again is not known as hers', ['START'], [['      else hers = { ref: hhRef, p: p, here: false, owed: {} };', '      else { hers = { ref: null, p: null, here: false, owed: {} }; pregSharedFor = null; }']]],
   ['a move makes the journey again, for everybody', ['MOVE'], [['      if (journeyOwed) pregShared = ', '      if (true) pregShared = '], ['      if (journeyOwed) { pregSharedFor = p; hers', '      if (true) { pregSharedFor = p; hers']]],
   ['a refused entry is sent again as a whole record', ['END'], [['else if (had) writes.push(sendTo(base.doc(cat), out, by).catch(function (e) {', 'else if (had) writes.push(sendTo(base.doc(cat), out, by).catch(function () { return base.doc(cat).set({ ownerUid: uidNow, category: cat, data: data, sharedWith: shared }); }).catch(function (e) {']]],
-  ['her tap sends the whole list this phone shows', ['ADD'], [['    if (on.length) put(F.arrayUnion.apply(F, on));', '    if (on.length) { put(next); return 1; }']]],
-  ['her tap goes before what she has just logged', ['TAP'], [['    syncPregJourney(u.uid); syncMaternal(u.uid); // what she has logged', '    // what she has logged'], ['    if (!start) syncPregJourney(u.uid);', '    if (false) syncPregJourney(u.uid);']]],
+  ['her tap sends the whole list this phone shows', ['ADD'], [['    if (on.length) put({ sharedWith: F.arrayUnion.apply(F, on), by: saysFor(p) });', '    if (on.length) { put({ sharedWith: next, by: saysFor(p) }); return 1; }']]],
+  // Either alone keeps what she has just logged: it has gone out first, or it stays on top of what comes in.
+  ['her tap goes before what she has just logged, and what comes in is taken as it is', ['TAP'], [['    syncPregJourney(u.uid); syncMaternal(u.uid); // what she has logged', '    // what she has logged'], ['    if (!start) syncPregJourney(u.uid);', '    if (false) syncPregJourney(u.uid);'], ['return was && changedHere(was, k, here) ? mergeBlobValue(', 'return false ? mergeBlobValue(']]],
   ['the first entry of a part is written whole', ['NEW'], [['.doc(cat), doc, { merge: true });', '.doc(cat), Object.assign({ data: {}, sharedWith: [] }, doc));']]],
   ['the first entry of a part does not ask for her journey', ['GONE'], [["    step.update(hhRef.collection('pregnancy').doc(uidNow), more.by ? { updatedAt: at, by: more.by } : { updatedAt: at });\n", '']]],
   ['a refused start is not owed again', ['AGAIN'], [['{ h.owed[part] = how; throw e; }', '{ throw e; }']]],
@@ -159,6 +162,9 @@ const OWN = [
   ['the same, on the trying screen', ['CLOCK'], [['createdAt:pregStartedAt(state.pregnancy) };', 'createdAt:now() };']]],
   ['a care team that was never made cannot be added to', ['HALF1'], [['(state.pregnancy.careTeam=state.pregnancy.careTeam||[]).push(', 'state.pregnancy.careTeam.push(']]],
   ['health that is gone is made again from what this phone holds', ['HALF2'], [['        if (first) { matLoaded = true; ensureMaternalListeners._retryMs = 0; }', '        if (first) { matLoaded = true; ensureMaternalListeners._retryMs = 0; Object.keys(knownMat).forEach(function (c) { if (!(c in healthHeld)) delete knownMat[c]; }); }']]],
+  ['her tap does not say which pregnancy it is for', ['SAYS'], [['F.arrayUnion.apply(F, on), by: saysFor(p) });', 'F.arrayUnion.apply(F, on) });']]],
+  ['it says so where there is a record, and not for a first one', ['SAYS'], [['else sent.push(firstOfSection(u.uid, cat, change));', 'else sent.push(firstOfSection(u.uid, cat, { sharedWith: change.sharedWith }));']]],
+  ['taking a person off says one too', ['SAYS'], [['F.arrayRemove.apply(F, off) });', 'F.arrayRemove.apply(F, off), by: saysFor(p) });']]]
 ];
 const STORE = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8'), INDEX = fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8');
 const TIMES = Number(process.env.SEEN_TIMES) || 0, SLOW = Number(process.env.SEEN_SLOW) || 0;
@@ -391,6 +397,15 @@ const bend = (how) => {
         ok(say + 'and on her own screen', await mine(id)); ok(say + (on ? 'he is on every list but her mood\'s' : 'he is on none'), same(await listed(F), on ? SHOWN : []), await listed(F));
       }
       await bye(A, B, D);
+    }
+    if (want('SAYS')) {
+      const say = 'SAYS who may see it is said of this pregnancy: '; console.log('\nSAYS. ' + say); const F = await family('SAYS'); await bare(F); const A = await open(F, 'mia'); ok('(SAYS: her phone is open)', A.__ok && !!(await ready(A)) && !!(await until(() => A.evaluate(() => !!state.pregnancy), 10000)));
+      await A.evaluate(() => { const p = state.pregnancy; ensurePregFields(p); (p.bp = p.bp || []).push({ id: 'only', at: Date.now(), sys: 120, dia: 78 }); persist(); }); ok('(SAYS: her journey and one part have a record)', !!(await until(async () => same(await there(F), ['journey', 'health']), 15000)), await there(F)); await saved(A); await sleep(1500);
+      const said = async () => { const o = {}; for (const c of SHOWN) o[c] = ((await read(F.at(c))) || {}).by || {}; return o; }, its = await A.evaluate(() => state.pregnancy.createdAt), a = await said();
+      const one = await A.evaluate((him) => window.LL.pregSetShared([him]), F.dan), b = await said(); ok(say + 'of her journey', one && b.journey.of === its && b.journey.n > 0 && b.journey.n !== a.journey.n, [its, a.journey, b.journey]);
+      const two = await A.evaluate(async (him, cats) => { const r = []; for (const c of cats) r.push(await window.LL.matSetShared(c, [him])); return r.every(Boolean); }, F.dan, SHOWN.slice(1)), c = await said(); ok(say + 'of each part, with a record or without one', two && SHOWN.slice(1).every((k) => c[k].of === its && c[k].n > 0 && c[k].n !== a[k].n), [its, a, c]);
+      ok(say + 'a part that had none is made with her journey, in one act', c.journey.n === c.conditions.n, [c.journey, c.conditions]); ok('(SAYS: he is on every list but her mood\'s)', same(await listed(F), SHOWN), await listed(F));
+      const off = await tap(F, A, false), d = await said(); ok(say + 'taking him off says nothing more, so it is taken whenever it arrives', off && !(await listed(F)).length && SHOWN.every((k) => d[k].n === c[k].n && d[k].of === its), [c, d, await listed(F)]); await bye(A);
     }
     for (const end of [false, true]) if (want(end ? 'GONE' : 'NEW')) {
       const R = end ? 'GONE' : 'NEW', say = R + ' her first entries, on phone A without a signal; ' + (end ? 'she closed it on phone B: ' : 'on phone B she added him to her health, and logged her weight: '); console.log('\n' + R + '. ' + say);

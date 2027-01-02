@@ -280,12 +280,13 @@
     var h = hers, how = h.owed[part]; h.owed[part] = how === 1 ? 2 : 0;
     return sent.then(function (r) { if (h.owed[part] === 2) h.owed[part] = 0; return r; }, function (e) { h.owed[part] = how; throw e; });
   }
-  // Her tap: the people she changed, and nobody else. `put` writes one change of the list.
-  function listChange(was, next, put) {
+  /* Her tap: the people she changed, and nobody else. `put` writes one change of the list. Somebody more is told of this
+     pregnancy, so the tap says which one it is (saysFor). Somebody less needs no word: that is taken whenever it arrives. */
+  function listChange(p, was, next, put) {
     var F = firebase.firestore.FieldValue;
     var on = next.filter(function (m) { return was.indexOf(m) < 0; }), off = was.filter(function (m) { return next.indexOf(m) < 0; });
-    if (on.length) put(F.arrayUnion.apply(F, on));
-    if (off.length) put(F.arrayRemove.apply(F, off));
+    if (on.length) put({ sharedWith: F.arrayUnion.apply(F, on), by: saysFor(p) });
+    if (off.length) put({ sharedWith: F.arrayRemove.apply(F, off) });
     return on.length + off.length;
   }
   var legacyBlobPreg = null;   // a journey found in a legacy `app` blob, awaiting one-time relocation
@@ -5648,9 +5649,9 @@
     syncPregJourney(u.uid); syncMaternal(u.uid); // what she has logged goes first, or the answer to this tap would put the older record over it
     var there = knownMat[cat] !== undefined, step = db.batch(), sent = [];
     matShared[cat] = next;
-    if (listChange(was, next, function (change) {
-      if (there) step.update(hhRef.collection('mhealth').doc(u.uid).collection('cat').doc(cat), { sharedWith: change, updatedAt: window.LL.serverTimestamp() });
-      else sent.push(firstOfSection(u.uid, cat, { sharedWith: change }));
+    if (listChange(p, was, next, function (change) {
+      if (there) step.update(hhRef.collection('mhealth').doc(u.uid).collection('cat').doc(cat), Object.assign({ updatedAt: window.LL.serverTimestamp() }, change));
+      else sent.push(firstOfSection(u.uid, cat, change));
     }) === 0) return true;
     if (there) { matSeen[cat] = { p: p, sig: seenSig(knownMat[cat], next) }; sent.push(step.commit()); }
     try { await Promise.all(sent); return true; } catch (e) { console.warn('matSetShared', e); return false; }
@@ -5701,7 +5702,7 @@
     pregShared = next; pregSharedFor = p;
     if (start) return syncPregJourney(u.uid); // a start says its whole list
     var ref = hhRef.collection('pregnancy').doc(u.uid), step = db.batch();
-    if (listChange(was, next, function (change) { step.update(ref, { sharedWith: change, updatedAt: window.LL.serverTimestamp() }); }) === 0) return true;
+    if (listChange(p, was, next, function (change) { step.update(ref, Object.assign({ updatedAt: window.LL.serverTimestamp() }, change)); }) === 0) return true;
     pregSeen = { p: p, sig: seenSig(knownPregJourney || {}, next) };
     try { await step.commit(); return true; } catch (e) { console.warn('pregSetShared', e); return false; }
   };
