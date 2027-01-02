@@ -176,6 +176,7 @@ const TREE = [
      reached, a missing engine, a CACHE behind the checkout, health or AASA not 200 (each against a staged
      server), and the wiring: nav-links(live) runs it and .github/workflows/live-boot.yml retries and files prod-down. */
   { name: 'live-boot',      cmd: ['node', 'tools/live_boot_check.js', '--self-test'] },
+  { name: 'built-boot',     cmd: ['node', 'tools/built_boot_check.js', '--self-test'] },   // the BUILT site opened in WebKit before a merge, fresh and after an update; live-boot.yml runs the browser half on a PR
   /* The alert pills are one component now, and their buttons are named actions run by one listener.
      The contract (escaped text, ids as data, a closed registry) is held statically here... */
   { name: 'alert-pill',     cmd: ['node', 'tools/alert_pill_check.js', '--self-test'] },
