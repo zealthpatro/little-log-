@@ -16,7 +16,7 @@
  *   node tools/gates.js              tree gates: everything that can be judged from this checkout
  *   node tools/gates.js --live       also check production (third-party trackers, shipped claims)
  *   node tools/gates.js --emulator   also run the Firestore rules suites (needs java + firebase-tools)
- *   node tools/gates.js --emulator-only   only the Firestore suites (what CI's emulator-shard legs run, 6 ways)
+ *   node tools/gates.js --emulator-only   only the Firestore suites (what CI's emulator-shard legs run, 8 ways)
  *   node tools/gates.js --all
  *   --only=<name> filters the emulator tier too, so --emulator --only=household-guard runs one suite.
  *   --mutants          every mutation pass (nightly, and every CI job while plan item 14 is held there). Without
@@ -191,6 +191,7 @@ const TREE = [
      which lexes the scripts, and check 13 runs the real call sites. It ratchets the cards the modules
      still write themselves and the other ask looks, so none can grow. */
   { name: 'ask-card',       cmd: ['node', 'tools/ask_card_check.js', '--self-test'] },
+  { name: 'ask-urgent-words', cmd: ['node', 'tools/ask_urgent_words_check.js'] },
   /* The fourth component, the chip rail (chip, chipRow): the Health log sheets' rails, one of which carried a
      doctor's id, written by any member of the circle, inside an onclick string. Escaping, actions as values,
      the class, the icon, the rail, two goldens, purity, the four sheets, exact ratchets on the hand-written
@@ -839,7 +840,8 @@ const EMU_GATES = [
   { name: 'saves-ask-first-mut4', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=4/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'saves-ask-first-mut5', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=5/5'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'two-phones-emu', self: ['node', 'test/two-phones-one-record-emulator.test.js'] }, // two of her phones, one record: what she writes on either is in it, whatever the other one still holds (real client, real rules)
-  { name: 'two-phones-mut', self: ['node', 'test/two-phones-one-record-emulator.test.js', '--self-test'], mut: mutOf('test/two-phones-one-record-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'two-phones-mut1', self: ['node', 'test/two-phones-one-record-emulator.test.js', '--self-test', '--part=1/2'], mut: mutOf('test/two-phones-one-record-emulator.test.js', MUT_APP), mutOnly: true },
+  { name: 'two-phones-mut2', self: ['node', 'test/two-phones-one-record-emulator.test.js', '--self-test', '--part=2/2'], mut: mutOf('test/two-phones-one-record-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'closed-tab-emu', self: ['node', 'test/saves-ask-first-emulator.test.js', '--part=closed'] }, // what a closed tab left is taken up once, whole, by one of the others, whatever they read late and whoever dies in between (real client, real rules, real tabs)
   { name: 'closed-tab-mut', self: ['node', 'test/saves-ask-first-emulator.test.js', '--self-test', '--part=closed'], mut: mutOf('test/saves-ask-first-emulator.test.js', MUT_APP), mutOnly: true },
   { name: 'links-tidy-emu', self: ['node', 'test/links-tidy-emulator.test.js'] }, // tidying her invite links holds nothing up, and a used link is still tidied away (real client, real rules)

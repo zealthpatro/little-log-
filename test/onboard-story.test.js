@@ -40,6 +40,20 @@ const WITH_BO = Object.assign({}, EMPTY, { babies: [BO], activeBabyId: 'b1',
   events: [{ id: 'd1', type: 'diaper', kind: 'wet', babyId: 'b1', time: CLOCK - 3600000, authorId: 'local' }] });
 const DASH = /[\u2013\u2014]/;
 
+// a pixel of an 8-bit non-interlaced PNG (what puppeteer saves): inflate the scanlines, undo the filters
+const zlib = require('zlib');
+function pngPixel(buf, px, py) {
+  let o = 8, w = 0, h = 0, ct = 0; const idat = [];
+  while (o < buf.length) { const len = buf.readUInt32BE(o), type = buf.toString('latin1', o + 4, o + 8), d = buf.subarray(o + 8, o + 8 + len);
+    if (type === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); ct = d[9]; } else if (type === 'IDAT') idat.push(d); o += 12 + len; }
+  const bpp = ct === 6 ? 4 : 3, raw = zlib.inflateSync(Buffer.concat(idat)), stride = w * bpp; let prev = Buffer.alloc(stride); const rows = [];
+  for (let y = 0; y < h; y++) { const f = raw[y * (stride + 1)], line = Buffer.from(raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)));
+    for (let i = 0; i < stride; i++) { const a = i >= bpp ? line[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
+      line[i] = (line[i] + (f === 0 ? 0 : f === 1 ? a : f === 2 ? b : f === 3 ? ((a + b) >> 1) : (() => { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); return pa <= pb && pa <= pc ? a : pb <= pc ? b : c; })())) & 255; }
+    rows.push(line); prev = line; }
+  const r = rows[py]; return [r[px * bpp], r[px * bpp + 1], r[px * bpp + 2]];
+}
+
 (async () => {
   const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox'], downloadBehavior: downloadBehavior() });
   const errs = [];
@@ -47,14 +61,16 @@ const DASH = /[\u2013\u2014]/;
     opts = opts || {};
     const p = await b.newPage();
     p.on('pageerror', (e) => errs.push(e.message));
-    await p.evaluateOnNewDocument((shift, cfg) => {
+    await p.evaluateOnNewDocument((shift, cfg, vvFake) => {
       const R = Date;
       function D(...a) { return a.length === 0 ? new R(R.now() + shift) : new R(...a); }
       D.prototype = R.prototype; D.now = () => R.now() + shift; D.parse = R.parse; D.UTC = R.UTC;
       window.Date = D;
+      if (vvFake) { const vv = new EventTarget(); vv.width = innerWidth; vv.offsetTop = 0; let hh; Object.defineProperty(vv, 'height', { get: () => (hh === undefined ? window.innerHeight : hh), set: (v) => { hh = v; } });   // live like the real one until a test sets it
+        Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true }); window.__vv = vv; }
       // a config document planted BEFORE boot, read by the boot's own cache read (?cfgcache=1)
       try { if (cfg) localStorage.setItem('cubby-config-v1', JSON.stringify(cfg)); else localStorage.removeItem('cubby-config-v1'); } catch (e) {}
-    }, CLOCK - Date.now(), opts.cfg || null);
+    }, CLOCK - Date.now(), opts.cfg || null, !!opts.vv);
     await p.setViewport({ width: opts.w || 390, height: opts.h || 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     const media = [{ name: 'prefers-color-scheme', value: opts.dark ? 'dark' : 'light' }];
     if (opts.reduce) media.push({ name: 'prefers-reduced-motion', value: 'reduce' });
@@ -875,6 +891,146 @@ const DASH = /[\u2013\u2014]/;
       ok('R5 a refused save makes nothing and waits for nothing: Robin arriving afterwards still moves the story aside', !!stayed && stayed.step === 'due' && !made && await gone(p), { stayed: stayed && stayed.step, made, gone: await gone(p) });
       await p.close();
     }
+  }
+
+  /* K the keyboard (26 Dec 2026, real first open in the wrapper): iOS lays the keyboard over the page without
+     resizing it, so Continue under one name field sat beneath it. visualViewport is faked here (headless Chrome has
+     no keyboard): a shorter visual viewport must lift the story's bottom, and with it Continue, clear of the keyboard. */
+  {
+    const p = await page({ vv: true });
+    await tap(p, '[data-obs-act="stage:baby"]');
+    const geo = () => p.evaluate(() => {
+      const r = document.getElementById('obStory'), pri = r.querySelector('.obs-panel:not(.gone) .obs-pri');
+      const b = r.getBoundingClientRect(); return { top: Math.round(b.top), h: Math.round(b.height), cls: r.classList.contains('kb'), priBottom: pri ? Math.round(pri.getBoundingClientRect().bottom) : null, ih: window.innerHeight, cover: getComputedStyle(r, '::before').content };
+    });
+    await p.evaluate(() => document.getElementById('obsName0').focus());   // a keyboard is only ever up for a focused field
+    const g0 = await geo();
+    await p.evaluate(() => { window.__vv.height = window.innerHeight - 336; window.__vv.offsetTop = 120; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(200);
+    const g1 = await geo();
+    ok('K1 a keyboard 336px tall, page scrolled 120px: the story is the visual viewport (and paints past its edges, so the page behind never shows) and Continue sits above the keyboard', g1.cls && g1.top === 120 && g1.h === g1.ih - 336 && g1.cover !== 'none' && g1.cover !== 'normal' && g1.priBottom !== null && g1.priBottom <= 120 + g1.ih - 336, { g0, g1 });
+    await p.evaluate(() => { window.__vv.height = window.innerHeight - 40; window.__vv.offsetTop = 0; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(200);
+    const g2 = await geo();
+    ok('K2 browser chrome (40px) is not a keyboard: nothing moves', !g2.cls && g2.top === 0 && g2.h === g2.ih, g2);
+    await p.evaluate(() => { window.__vv.height = window.innerHeight; window.__vv.offsetTop = 0; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(200);
+    const g3 = await geo();
+    ok('K3 the keyboard closing puts Continue back where it was', !g3.cls && g3.top === 0 && g3.priBottom === g0.priBottom, { g0, g3 });
+    // K7 iOS shrinks window.innerHeight itself when it scrolls the page for a focused field (real wrapper, 'who are you'
+    // step: innerHeight 778 -> 465 with the keyboard up, visual viewport 416 high at offset 313): still a keyboard
+    await p.evaluate(() => { window.__vv.scale = 1; window.__vv.offsetTop = 0; window.__vv.height = window.innerHeight; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(150);
+    await p.evaluate(() => { const full = window.innerHeight; window.__full = full; window.__ihd = Object.getOwnPropertyDescriptor(window, 'innerHeight'); window.__vv.height = full - 362; window.__vv.offsetTop = 313; Object.defineProperty(window, 'innerHeight', { get: () => full - 313, configurable: true }); window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(250);
+    const g7 = await p.evaluate(() => { const r = document.getElementById('obStory'), b = r.getBoundingClientRect(); return { cls: r.classList.contains('kb'), top: Math.round(b.top), h: Math.round(b.height), full: window.__full }; });
+    ok('K7 innerHeight shrunk by the page scroll (iOS) with a keyboard up: still the visual viewport', g7.cls && g7.top === 313 && g7.h === g7.full - 362, g7);
+    await p.evaluate(() => { Object.defineProperty(window, 'innerHeight', window.__ihd); window.__vv.height = window.innerHeight; window.__vv.offsetTop = 0; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(150);
+    // K4 zoom: pinch-zoomed pages shrink visualViewport.height by the zoom (scale 2, half the height) with no keyboard at all
+    await p.evaluate(() => { window.__vv.scale = 2; window.__vv.height = window.innerHeight / 2; window.__vv.offsetTop = 200; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(200);
+    const g4 = await geo();
+    ok('K4 a zoomed page (scale 2, half height) is not a keyboard: nothing moves', !g4.cls && g4.top === 0 && g4.h === g4.ih, g4);
+    await p.close();
+  }
+
+  /* K8/K9 (CEO, 27 Dec): the reference must not take a keyboard that is still leaving. K8: blur, an in-between size
+     (500 of 844) while the keyboard goes down, then straight back into the field with the keyboard up again: Continue
+     is still above it. K9: a page truly 200px shorter with no field focused (split screen): the story follows it and
+     Continue is on screen, nothing cut off. */
+  {
+    const p = await page({ vv: true });
+    await tap(p, '[data-obs-act="stage:baby"]');
+    const geo = () => p.evaluate(() => {
+      const r = document.getElementById('obStory'), b = r.getBoundingClientRect(), pri = r.querySelector('.obs-panel:not(.gone) .obs-pri').getBoundingClientRect();
+      return { cls: r.classList.contains('kb'), top: Math.round(b.top), h: Math.round(b.height), priTop: Math.round(pri.top), priBottom: Math.round(pri.bottom), ih: window.innerHeight };
+    });
+    const vvSet = async (h) => { await p.evaluate((h) => { window.__vv.height = window.innerHeight - h; window.__vv.offsetTop = 0; window.__vv.dispatchEvent(new Event('resize')); }, h); await sleep(250); };
+    await p.evaluate(() => document.getElementById('obsName0').focus()); await vvSet(336);
+    await p.evaluate(() => document.activeElement.blur()); await vvSet(344);   // the keyboard on its way down, caught at 500 of 844
+    await p.evaluate(() => document.getElementById('obsName0').focus()); await vvSet(336);
+    const g8 = await geo();
+    ok('K8 blur, an in-between size, straight back into the field: Continue is still above the keyboard', g8.cls && g8.h === g8.ih - 336 && g8.priBottom <= g8.ih - 336, g8);
+    await p.close();
+    const q = await page({ vv: true });
+    await tap(q, '[data-obs-act="stage:baby"]');
+    await q.evaluate(() => { window.__vv.height = window.innerHeight - 200; window.__vv.dispatchEvent(new Event('resize')); }); await sleep(250);
+    const g9 = await q.evaluate(() => {
+      const r = document.getElementById('obStory'), b = r.getBoundingClientRect(), pri = r.querySelector('.obs-panel:not(.gone) .obs-pri').getBoundingClientRect();
+      return { top: Math.round(b.top), bottom: Math.round(b.bottom), priTop: Math.round(pri.top), priBottom: Math.round(pri.bottom), ih: window.innerHeight };
+    });
+    ok('K9 a page truly 200px shorter, no field focused: the story follows it and Continue is on screen', g9.bottom <= g9.ih - 200 && g9.priBottom <= g9.bottom && g9.priTop >= 0, g9);
+    await q.close();
+  }
+
+  /* K10 (CEO, 27 Dec): the cover. A small phone (320x568), a 300px keyboard, the visual viewport 60px down: just above and
+     just below the story is page colour, and a tap there lands on the story, not on the home underneath. */
+  {
+    const p = await page({ vv: true, w: 320, h: 568 });
+    await tap(p, '[data-obs-act="stage:baby"]');
+    await p.evaluate(() => { document.getElementById('obsName0').focus(); window.__vv.height = window.innerHeight - 300; window.__vv.offsetTop = 60; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(400);
+    const info = await p.evaluate(() => {
+      const r = document.getElementById('obStory'), b = r.getBoundingClientRect(), at = (y) => { const e = document.elementFromPoint(160, y); return !!(e && e.closest('#obStory')); };
+      return { top: Math.round(b.top), bottom: Math.round(b.bottom), bg: getComputedStyle(r).backgroundColor, aboveHit: at(b.top - 20), belowHit: at(b.bottom + 12), kb: r.classList.contains('kb') };
+    });
+    const shot = Buffer.from(await p.screenshot({ type: 'png' }));
+    const rgb = (info.bg.match(/\d+/g) || []).slice(0, 3).map(Number), near = (c) => c.every((v, i) => Math.abs(v - rgb[i]) <= 2);
+    const above = pngPixel(shot, 160, info.top - 20), below = pngPixel(shot, 160, info.bottom + 12);
+    ok('K10a 320x568, 300px keyboard: just above and just below the story are page colour', info.kb && info.top === 60 && info.bottom === 328 && near(above) && near(below), { info, above, below, rgb });
+    ok('K10b a tap just above or below the story lands on the story, not the home underneath', info.aboveHit && info.belowHit, info);
+    await p.close();
+  }
+
+  /* K11 (CEO, 27 Dec): a step sliding in while the keyboard is up stays inside the story's frame. The root gives up its own
+     clip while the keyboard is up (it carries the cover), so the frame's overflow is the only thing holding the slide: on a page
+     wider than the frame, pause the entering panel a fifth of the way in, check it really reaches past the frame, and look at the
+     pixels just outside the frame. The panel leaving only fades: it must sit inside the frame. */
+  {
+    const p = await page({ vv: true, w: 700, h: 844 });
+    await tap(p, '[data-obs-act="stage:baby"]');
+    await type(p, '#obsName0', 'Bo'); await tap(p, '[data-obs-pick="born"][data-v="0"]');
+    await p.evaluate(() => { document.getElementById('obsName0').focus(); window.__vv.height = window.innerHeight - 336; window.__vv.dispatchEvent(new Event('resize')); });
+    await sleep(300);
+    await p.evaluate(() => { document.querySelector('#obStory .obs-panel:not(.gone) .obs-pri').click(); });
+    await p.waitForFunction(() => document.getAnimations().some((a) => a.effect && a.effect.target && a.effect.target.classList && a.effect.target.classList.contains('obs-panel')), { timeout: 3000 });
+    const k11 = await p.evaluate(() => {
+      document.getAnimations().forEach((a) => { const t = a.effect && a.effect.target; if (!t || !t.classList || !t.classList.contains('obs-panel')) return; a.pause(); const tm = a.effect.getTiming(); a.currentTime = (+tm.delay || 0) + tm.duration * 0.2; });
+      const f = document.querySelector('#obStory .obs-frame').getBoundingClientRect(), r = document.getElementById('obStory');
+      const live = document.querySelector('#obStory .obs-panel:not(.gone)'), pri = live.querySelector('.obs-pri').getBoundingClientRect();
+      const gone = [].map.call(document.querySelectorAll('#obStory .obs-panel.gone'), (g) => { const b = g.getBoundingClientRect(); return b.left >= f.left - 1 && b.right <= f.right + 1; });
+      return { kb: r.classList.contains('kb'), fl: Math.round(f.left), fr: Math.round(f.right), priRight: Math.round(pri.right), priMid: Math.round((pri.top + pri.bottom) / 2), goneInside: gone, bg: getComputedStyle(r).backgroundColor };
+    });
+    await sleep(60);
+    const shot = Buffer.from(await p.screenshot({ type: 'png' }));
+    const rgb = (k11.bg.match(/\d+/g) || []).slice(0, 3).map(Number), near = (c) => c.every((v, i) => Math.abs(v - rgb[i]) <= 3);
+    const outside = pngPixel(shot, k11.fr + 3, k11.priMid);
+    ok('K11a the entering step really reaches past the frame (so the test can see a leak), keyboard up', k11.kb && k11.priRight > k11.fr + 10, k11);
+    ok('K11b the step sliding in stays inside the frame: just outside it is page colour', near(outside), { outside, rgb, k11 });
+    ok('K11c the step leaving stays inside the frame', k11.goneInside.every(Boolean), k11);
+    await p.close();
+  }
+
+  /* K5/K6 a small phone (320x568) with a 300px keyboard: the field being typed in and Continue are both on screen,
+     Continue above the keyboard, with one name field and with the SECOND of twins focused (26-27 Dec 2026). */
+  {
+    const p = await page({ vv: true, w: 320, h: 568 });
+    await tap(p, '[data-obs-act="stage:baby"]');
+    const look = (id) => p.evaluate((id) => {
+      const r = document.getElementById('obStory'), rb = r.getBoundingClientRect(), f = document.getElementById(id), fb = f.getBoundingClientRect(),
+        pri = r.querySelector('.obs-panel:not(.gone) .obs-pri').getBoundingClientRect(), sc = r.querySelector('.obs-panel:not(.gone) .obs-scroll').getBoundingClientRect();
+      return { field: [Math.round(fb.top), Math.round(fb.bottom)], pri: [Math.round(pri.top), Math.round(pri.bottom)], scroll: [Math.round(sc.top), Math.round(sc.bottom)], root: [Math.round(rb.top), Math.round(rb.bottom)] };
+    }, id);
+    const keyboard = async (h) => { await p.evaluate((h) => { window.__vv.height = window.innerHeight - h; window.__vv.offsetTop = 0; window.__vv.dispatchEvent(new Event('resize')); }, h); await sleep(400); };
+    await p.evaluate(() => document.getElementById('obsName0').focus()); await keyboard(300);
+    const k5 = await look('obsName0');
+    ok('K5 320x568, 300px keyboard, one name field: the field and Continue are on screen, Continue above the keyboard', k5.field[0] >= k5.scroll[0] && k5.field[1] <= k5.scroll[1] && k5.pri[1] <= 568 - 300 && k5.pri[0] >= k5.scroll[1] - 1, k5);
+    await keyboard(0);
+    await tap(p, '[data-obs-act="twins"]'); await p.evaluate(() => document.getElementById('obsName1').focus()); await keyboard(300);
+    const k6 = await look('obsName1');
+    ok('K6 the same with twins, the second field focused', k6.field[0] >= k6.scroll[0] && k6.field[1] <= k6.scroll[1] && k6.pri[1] <= 568 - 300 && k6.pri[0] >= k6.scroll[1] - 1, k6);
+    await p.close();
   }
 
   ok('M no page errors', errs.length === 0, errs);

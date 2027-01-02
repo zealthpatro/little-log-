@@ -83,8 +83,8 @@
 
 // == The strip
 //    The strip: a segment fills only when its step has really happened, and never goes back. Before step 1
-//    the first segment fills part-way, never past 90%, as the boot's own scripts (every one <head> names,
-//    known before this runs) finish downloading: on a slow cold open that is most of the wait.
+//    the first segment fills part-way, never past 90%, as the boot's own scripts (every one preloaded right
+//    after the splash, so known before this runs) finish downloading: on a slow cold open that is most of the wait.
 
 // == The hand-over wait
 //    The hand-over waits for the real geometry, briefly: a face placed on a guess and then moved would be
@@ -212,13 +212,23 @@ ok(QUOTES.length > 0 && !QUOTES.some((p) => /private/i.test(p[0])), 'the quote l
 ok(QUOTES.every((p) => p[0].length < 160 && p[1].length < 160), 'every line is short enough for the splash to take it from the ring', QUOTES.filter((p) => p[0].length >= 160).slice(0, 2));
 ok(!/<script[^>]*src="quotes\.js"/.test(html), 'the list is not a script tag in the page: only the splash asks for it, after the first screen');
 ok(/<div class="sp-prog" role="progressbar" aria-label="Progress" aria-hidden="true" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" aria-valuetext="Starting"><i><\/i><i><\/i><i><\/i><\/div>/.test(spMarkup), 'a three-step progress strip, announced as a progress bar, out of the tree until it shows', spMarkup.slice(0, 600));
-/* The tagline must draw from a font file <head> preloads, or it reflows when a late font arrives on a cold open
+/* On a slow first visit every download named before the splash takes the line from it: 4.2 s to the first picture
+   at 50 KB/s, 2.5 s with the script and font preloads after the splash (27 Dec 2026). They stay before the
+   splash's own script, which counts the scripts for its strip. */
+{
+  const head = html.slice(0, html.indexOf('\n</head>\n<body>')), a = html.indexOf('<i id="sp-end"'), after = html.slice(a, html.indexOf('<script>', a));
+  const kinds = (t) => [...t.matchAll(/<link rel="preload" as="(script|font)"/g)].map((m) => m[1]);
+  ok(head.length > 1000 && kinds(head).length === 0, 'no script or font preload before the splash: the splash gets the line first', kinds(head).length);
+  ok(kinds(after).filter((k) => k === 'script').length >= 16 && kinds(after).filter((k) => k === 'font').length === 2,
+    'they are asked for right after the splash, before its script counts them', kinds(after));
+}
+/* The tagline must draw from a font file the page preloads, or it reflows when a late font arrives on a cold open
    (review, 13 Dec 2026: its 600 weight was a second, unpreloaded download of the same variable font). */
 {
   const fam = ((/#cubbySplash \.sp-tag\{[^}]*font:\s*\d+\s+[\d.]+px\/[\d.]+\s+["']([^"']+)["']/.exec(html)) || [])[1];
   const face = fam && new RegExp("@font-face\\{font-family:'" + fam + "';[^}]*src:url\\(([^)]+)\\)").exec(html);
   const pre = [...html.matchAll(/<link rel="preload" as="font"[^>]*href="([^"]+)"/g)].map((m) => m[1]);
-  ok(!!face && pre.includes(face[1]), 'the tagline\'s font is one <head> already preloads', { fam, src: face && face[1], pre });
+  ok(!!face && pre.includes(face[1]), 'the tagline\'s font is one the page preloads', { fam, src: face && face[1], pre });
 }
 /* The words a screen reader hears per step. Step 2 rarely lasts a frame in a browser run, so its word is held here. */
 ok(/var STEPS=\['Starting','Loading','Almost ready','Ready'\];/.test(html) && /prog\.setAttribute\('aria-valuetext', STEPS\[stepN\]\)/.test(html), 'every step has its words for a screen reader (aria-valuetext)');
@@ -262,6 +272,9 @@ ok(!!oldPainted && oldPainted !== paintedSrc && halfStates(oldPainted).some((v) 
 const WATCH = () => {
   const LOADER = '.loader-ov,#loaderOv,.ll-boot,.ll-spin,#llAuthMsg,.loader-spin';
   const F = window.__F = { rows: [], lines: [], maxSplash: 0, firstBody: null, words: null, steps: [], quotes: [], qtop: [], frames: 0, splashAt: null, turn: null };
+  // The files the strip waits on, as the page itself collects them.
+  const qsa = document.querySelectorAll;
+  document.querySelectorAll = function (s) { const r = qsa.call(this, s); if (/as="script"/.test(s)) F.counted = [...r].map((e) => e.getAttribute('href') || e.getAttribute('src')); return r; };
   const set = Storage.prototype.setItem;
   Storage.prototype.setItem = function (k, v) { if (k === 'cubby-quotes' && !F.turn) F.turn = { at: Math.round(performance.now()), frames: F.frames }; return set.call(this, k, v); };
   const opacity = (el) => { let o = 1; for (let e = el; e && e.nodeType === 1; e = e.parentElement) o *= parseFloat(getComputedStyle(e).opacity); return o; };
@@ -367,6 +380,11 @@ function judge(name, F, S, opts) {
   if (opts.fast) ok(up && up[0] < 1100 ? !st.some((r) => r[2]) : true, name + ': a boot over before 1.2 s shows no strip either', { up: up && up[0], st });
   if (opts.slow) ok(st.some((r) => r[2]) && st.some((r) => r[1] >= 2 && r[2]), name + ': a slow boot shows the strip, and it moves with the boot', st);
   if (opts.slow) ok(new Set(st.filter((r) => r[1] === 0 && r[2] && r[5] > 0 && r[5] < 0.9).map((r) => r[5])).size >= 2, name + ': while the app\'s files download, the shown strip fills part-way, in more than one move', st);
+  if (opts.slow) {
+    const asked = [...html.matchAll(/<link rel="preload" as="script" href="([^"]+)"/g)].map((m) => m[1]);
+    const missed = asked.filter((f) => !(F.counted || []).includes(f));
+    ok(asked.length >= 16 && missed.length === 0, name + ': the strip waits on every script the page preloads', { preloaded: asked.length, counted: (F.counted || []).length, missed });
+  }
   if (opts.phoneFont) ok(!!F.words && F.words.tagH > 0 && F.words.tagH < 30, name + ': (staged) on the first frame the tagline is one line, as in a phone\'s own font', F.words && F.words.tagH);
   if (opts.slow) ok(!!up && up[0] > 1500, name + ': (staged) the slow boot was slow', up && up[0]);
 }

@@ -23,6 +23,7 @@
  *
  *   node test/two-phones-one-record-emulator.test.js [--self-test]     TWO_ONLY=IN,OFF2 for some rows; TWO_STORE=<file> serves
  *   that store; TWO_TIMES=5 for IN; TWO_SLOW=6 on phones that much slower; TWO_COPIES=2,5 for some of the broken copies.
+ *   --part=1/2 or 2/2: with --self-test, every second broken copy and nothing else; the rows themselves are the other gate's.
  */
 'use strict';
 const fs = require('fs');
@@ -38,6 +39,7 @@ const PAGE_PROJECT = 'little-log-a9caa'; // the id app/firebase-init.js gives th
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const PW = 'emulator-only-pw-two';
 const SELF_TEST = process.argv.includes('--self-test');
+const PART = process.argv.find((a) => a.startsWith('--part=')), [part, parts] = PART ? ((/^--part=([12])\/(2)$/.exec(PART) || []).slice(1).map(Number)) : [1, 1];
 const RULES = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8');
 
 if (!process.env.TWO_INNER) {
@@ -313,9 +315,10 @@ let SERVED = MINE || '', PAGE = ''; // what the pages get in place of this check
   };
 
   try {
-    await run('base');
+    if (PART && !(SELF_TEST && parts)) throw new Error('no such part');
+    if (!PART) await run('base');
     if (SELF_TEST) for (const [i, [say, rows, cuts, page]] of OWN.entries()) {
-      if (process.env.TWO_COPIES && !process.env.TWO_COPIES.split(',').includes(String(i + 1))) continue; if (!i) console.log('\nbroken copies: each must turn its own rows red');
+      if (i % parts !== part - 1 || process.env.TWO_COPIES && !process.env.TWO_COPIES.split(',').includes(String(i + 1))) continue; if (i === part - 1) console.log('\nbroken copies: each must turn its own rows red');
       const missing = cuts.filter(([a]) => STORE.split(a).length !== 2).concat((page || []).filter(([a]) => INDEX.split(a).length !== 2)).map(([a]) => a.slice(0, 80)); if (missing.length) { ok('broken copy ' + (i + 1) + ', ' + say + ': its lines are found once', false, missing); continue; }
       const p0 = pass, f0 = fail, name = 'own' + (i + 1), bent = (t, l) => l.reduce((x, [a, b]) => x.replace(a, () => b), t); SERVED = bent(STORE, cuts) + '\n;window.__copy=' + JSON.stringify(name) + ';'; PAGE = page ? bent(INDEX, page) : ''; inCopy = true; red = [];
       try { await run(name, rows, name); } catch (e) { red.push('(it threw: ' + String(e && e.message).slice(0, 200)); } inCopy = false; pass = p0; fail = f0; SERVED = MINE || ''; PAGE = '';
