@@ -201,6 +201,13 @@ names the tool that does it.
    that is, as its step 0. The native apps load the live site, so this fixes them too, unless the crash is
    in the native shell itself (a CRASHES.md row on a fresh build): no web rollback fixes that, so stop that
    build's rollout in App Store Connect (the founder's call) and ship a fixed build.
+   The same step as one command, on a Mac where `npx wrangler whoami` says it is logged in:
+   `npx wrangler rollback <version id>`, the id from `npx wrangler deployments list` (the last good one, not
+   the newest). It is production: the CEO session runs it or says go. What it takes back, from Cloudflare's
+   rollback page (read 27 Dec 2026): the Worker's code, its bindings and the site's files, how they were built
+   included. What it does NOT: anything stored (D1, KV, R2, and Firestore, which is not Cloudflare's). The page
+   does not say what happens to secrets or cron triggers, so if a release changed either, check and set them
+   by hand. It reaches the last 100 versions, and one over 30 days old may be gone.
    The dashboard rollback leaves main holding the bad release, and the next push ships it again. Step 3
    is not optional.
 3. **Make main match.** In a clean checkout: `node tools/rollback.js` to read the plan, then
@@ -224,6 +231,18 @@ Also:
 - **Service worker stuck:** bump `app/sw.js` CACHE and redeploy; the SW is network-first for HTML/JS so a bump clears stale assets.
 - **Firestore rules:** the pre-hardening rules are the parent of commit `c2e3389` in git history — paste that back into the Firebase console (rules deploy is NOT via git push).
 
+## If the reminder check fails
+
+`.github/workflows/reminder-watch.yml` asks `/api/health` every hour. After two bad answers, 16 minutes apart, it opens
+one issue labelled `reminder-watch`, assigned to the owner, and closes it when the check passes. `tools/daily_watch.js`
+asks once a day too and shows a Mac notification.
+
+1. Ask again: `node tools/reminder_watch.js`. It names the reason.
+2. No usable answer: the site or the Worker is down. Go to "If the app crashes after a release".
+3. No run in the last hour, or none on record: Cloudflare dashboard -> the Worker -> Triggers, and its cron log.
+4. The last run had an error or delivered nothing: `npx wrangler tail`, wait for the next quarter hour, and read the
+   `push_run` line. See also docs/postmortems/2026-07-21-push-cron-silent-403.md.
+
 ## Scaling to 10k (FOUNDER actions — needed before a few hundred active users)
 1. **Firestore Spark → Blaze.** Spark caps at ~50k reads + 20k writes **per day**; the app's real-time
    `onSnapshot` listeners burn reads continuously, so the free tier breaks at a few *hundred* active users and
@@ -243,6 +262,8 @@ keeps a future backend swap (e.g. to Cloudflare D1) a contained job rather than 
 - `tools/serve.js` — local static server (:8080)
 - `tools/shot.js` — headless screenshots (the mcp preview tool is broken here; uses the system Chrome)
 - `tools/smoke.js` — app load smoke test
+- `tools/built_boot_check.js` — before a merge: this PR's BUILT site (what ships) opened in WebKit, fresh and after an update from main's build, sign-in drawn, no uncaught error; the same check held red on broken builds. `live-boot.yml` runs it on a PR; a red one does not block the merge button until the `boot` check is required in branch protection.
+- `tools/reminder_watch.js` — the hourly question to `/api/health` from GitHub, one issue while it is bad.
 - `tools/live_boot_check.js` — production boot in Chromium and WebKit at 390/320 px, signed out and in the signed-in shell (production's files through a local mirror, `?e2e=1`), live CACHE, every precached url 2xx and the worker really installed, health, AASA (the Live boot workflow, and `nav-links(live)`); a browser that cannot start is reported as the runner's problem, never as prod-down
 - `tools/rollback.js` — dry-run rollback plan; `--go` opens the rollback PR (see "If the app crashes after a release")
 - `tools/ios_sim_pick.js`, `tools/launch_smoke_record.js` — the iOS launch smoke's newest-runtime pick, and its per-tree, per-toolchain pass record that the pre-push launch gate and `tools/train.js --go` require
@@ -337,6 +358,7 @@ one in the git history.
   heading is the largest thing in it. Sizes are compared in **cap height**, not `px`, because the three
   faces differ at the same size and that is the blind spot the bug lived in. Both gates put the original
   bug back and require themselves to catch it.
+- `tools/own_fonts_check.js` — every page's fonts come from `/fonts.css` and `/app/fonts/`; red on a font, stylesheet or early connection from another site, in a page or in a generator.
 - `tools/thirdparty_gate.js` — walks six live surfaces in a real browser and fails on any request to an
   origin the product does not need to function. Cubby publishes "No third-party trackers" on its home
   page, its privacy page, the FAQ, **inside the app**, and in an article comparing it to a competitor on

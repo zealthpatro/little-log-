@@ -835,7 +835,7 @@ async function runtime(base) {
      first call took the note down before it could be looked at. accessLost holds that watcher still for
      the one call, standing in for her session, and puts the real one back; the note's own markup is
      what gets graded. */
-  const PROBE = '\n  window.__brandProbe = { accessLost: function () { var own = Object.prototype.hasOwnProperty.call(auth, "onAuthStateChanged"), real = auth.onAuthStateChanged; auth.onAuthStateChanged = function () { return function () {}; }; try { showAccessLost(); } finally { if (own) auth.onAuthStateChanged = real; else delete auth.onAuthStateChanged; } }, inviteMismatch: showInviteMismatch, pendingInvite: maybePromptPendingInvite, showSignIn: showSignIn, showStatus: showStatus, hideOverlay: hideOverlay };\n';
+  const PROBE = '\n  window.__brandProbe = { accessLost: function () { var own = Object.prototype.hasOwnProperty.call(auth, "onAuthStateChanged"), real = auth.onAuthStateChanged; auth.onAuthStateChanged = function () { return function () {}; }; var look = theirPage; theirPage = function () { return true; }; try { showAccessLost(null, null); } finally { theirPage = look; if (own) auth.onAuthStateChanged = real; else delete auth.onAuthStateChanged; } }, inviteMismatch: showInviteMismatch, pendingInvite: maybePromptPendingInvite, showSignIn: showSignIn, showStatus: showStatus, hideOverlay: hideOverlay };\n';
   const PLANT_RETIRED = RETIRED_SETS.map((s, i) => '/__brand_selftest/retired-' + i + '.png'), PLANT_OTHER = '/__brand_selftest/unapproved.png';
   const PLANT_BARE = '/icons/logo-96.png';      // a logo a script built without ?v=
 

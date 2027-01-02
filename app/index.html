@@ -5,30 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <!-- No first paint until the splash is parsed. The head is long, so the parser can pause right after
      <body> and a frame would paint an empty page (5 in 36 throttled cold boots). Browsers without
-     rel=expect ignore it. tools/splash_check.js keeps it here. -->
-<link rel="expect" href="#cubbySplash" blocking="render" />
-<!-- Boot, in the first bytes. The splash art and every script the first screen waits on are named here,
-     so the browser starts fetching them while it is still reading this 1.5MB page. Before this the
-     scripts at the very end of the page were found only once the whole document had arrived: on a
-     cold launch over a slow connection that was 5.8 s of nothing on screen and the scripts not yet
-     asked for. Preloading only starts the download early; each script still runs where its tag is. -->
+     rel=expect ignore it. It waits for #sp-end, after the splash: Chrome 152 lets go at the opening tag of
+     what it waits for. The script at the end of <head> lets go after 1 s, so a page that hangs is not blank
+     for good. tools/splash_check.js keeps both. -->
+<link rel="expect" href="#sp-end" blocking="render" />
+<!-- Boot, in the first bytes: the splash art is named here, so it is asked for at once. The scripts and
+     the two fonts the first screens wait on are named right after the splash (below #sp-end): named up
+     here they took the line from the page itself, and on a slow connection the splash, which needs only
+     the page up to there, came seconds later for it. -->
 <link rel="preload" as="image" href="splash-face.webp" fetchpriority="high">
-<link rel="preload" as="script" href="landing.js">
-<link rel="preload" as="script" href="log-guide.js">
-<link rel="preload" as="script" href="teach-data.js">
-<link rel="preload" as="script" href="teach.js">
-<link rel="preload" as="script" href="teach-ui.js">
-<link rel="preload" as="script" href="vax-card.js">
-<link rel="preload" as="script" href="store-firebase.js">
-<link rel="preload" as="script" href="usage-allowlist.js">
-<link rel="preload" as="script" href="cubby-track.js">
-<link rel="preload" as="script" href="voice-log.js">
-<link rel="preload" as="script" href="cubby-extras.js">
-<link rel="preload" as="script" href="growth-data.js">
-<link rel="preload" as="script" href="pregnancy-data.js">
-<link rel="preload" as="script" href="reads-data.js">
-<link rel="preload" as="script" href="since-rules.js">
-<link rel="preload" as="script" href="native-bridge.js">
 <!-- Campaign attribution: this is /acq.js inlined, so opening the app costs no extra request.
      Change both together: tools/acq_check.js fails when they differ. -->
 <script>
@@ -194,10 +179,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Cubby">
 <!-- Self-hosted fonts: no request leaves for a third-party CDN (privacy promise). Both are variable
-     fonts declared once in fonts.css; these URLs must be the ones fonts.css names, or the preload is a
-     second download of the same bytes. -->
-<link rel="preload" as="font" type="font/woff2" href="fonts/nunitosans-400-latin.woff2" crossorigin>
-<link rel="preload" as="font" type="font/woff2" href="fonts/fraunces-400-latin.woff2" crossorigin>
+     fonts declared once in fonts.css; their preloads are after the splash, below #sp-end. -->
 <link rel="stylesheet" href="fonts/fonts.css">
 <!-- Firebase (cloud sync + sharing). DEFERRED so ~537KB of SDK no longer blocks first paint:
      the shell renders, then these run in document order before DOMContentLoaded. Safe because the
@@ -668,6 +650,10 @@ body{
   transition:background var(--mo-settle);
 }
 .baby-pill:active{background:var(--surface-2);}
+/* A long name gives way, the buttons beside it never do: left at its default a flex item is as wide as its longest word,
+   and a 20-letter name put settings off a 320px screen. A name of several words still wraps at its spaces; one word that
+   is too long ends in an ellipsis, and the sheet a tap opens has it whole. test/header-long-name.test.js */
+.baby-pill,.baby-meta{min-width:0;}
 .avatar{
   width:42px;height:42px;border-radius:50%;flex-shrink:0;
   display:grid;place-items:center;font-family:var(--font-display);
@@ -677,6 +663,7 @@ body{
 .baby-meta h1{
   font-family:var(--font-display);font-weight:600;font-size:var(--fs-title);
   line-height:1.1;letter-spacing:-.01em;
+  overflow:hidden;text-overflow:ellipsis;padding-bottom:.2em;margin-bottom:-.2em;
 }
 .baby-meta span{font-size:var(--fs-small);color:var(--ink-soft);font-weight:600;}
 .icon-btn{
@@ -687,7 +674,7 @@ body{
 }
 .icon-btn:active{transform:scale(.92);}
 .icon-btn svg{width:20px;height:20px;}
-/* 320px with three header buttons (the Album's camera): her age stays on one line. */
+/* 320px with three header buttons (the Album's camera): her age stays on one line, and an 11-letter name stands there whole. */
 @media (max-width:359px){ .topbar{gap:6px;} .baby-pill{padding:6px 0;gap:8px;} }
 
 /* ============ SCROLL AREA ============ */
@@ -1236,7 +1223,7 @@ input,textarea,select,[contenteditable]{caret-color:var(--ink);}
 /* Health actions are routine, not alarms (Experience Charter: red is earned). --med is the same hex as
    --danger, so a Health button filled with it read as a warning on every tap. Red stays on the reading. */
 .btn-primary.btn-calm{background:var(--ink);--accent-ink:var(--bg);}
-.btn-primary:disabled{opacity:.4;}
+.btn-primary:disabled,.btn-ghost:disabled{opacity:.4;}
 .btn-ghost{width:100%;border:none;background:none;padding:14px;font-family:var(--font-body);font-weight:800;font-size:var(--fs-base);color:var(--ink-soft);cursor:pointer;margin-top:6px;display:flex;align-items:center;justify-content:center;gap:8px;}
 .btn-primary svg,.btn-ghost svg,.dose-btn svg{width:18px;height:18px;flex-shrink:0;}
 .btn-danger{color:var(--danger-ink);}
@@ -2080,6 +2067,7 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
    looked empty or writable. This says what would go here, in plain words, before the quote. */
 .note-empty .qod-none{font-size:var(--fs-base);font-weight:800;color:var(--ink);}
 .note-empty .qod-hint{font-size:var(--fs-body);font-weight:600;color:var(--ink-soft);line-height:1.45;max-width:44ch;margin:4px 0 14px;}
+.note-empty .qod-hint:last-child{margin-bottom:0;}
 /* And the quote has to keep LOOKING like a quote. It was still carrying both of the signals the comment
    above calls the original bug: the display face, and a Caveat byline — the same handwriting `.nt-by`
    uses for the person who actually wrote a note. At 17px it was also the largest text in the card, above
@@ -2232,17 +2220,10 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border:none;border-ra
   .ticker .roll{animation:none!important;}
   .loader-spin{animation:spin .8s linear infinite!important;}
 }
-/* ---- The one splash (#cubbySplash, controller at the top of <body>) ----
-   The iOS launch screen cannot move, so it only stays up until this page has painted the SAME picture:
-   the painted face on Cubby cream, long side 22% of the longer screen side, centred 46% of the way down
-   that side's square (tools/gen_splash.py FACE_FRAC and CENTRE_Y, which also build the native splash).
-   Then the native one is hidden over this one, which cannot be seen, and this one carries the waiting:
-   a slow breath on the face, and after 1.2 s the gentle lines, one at a time. It leaves with one fade
-   into the first real screen. On the web there is no native splash, so it follows the night theme and
-   its size is capped on a wide screen.
-   Under the face: the name and the tagline from the first frame (on iOS the launch screen's own 200 ms fade
-   brings them in), then, with the lines, a three-step strip that moves only on a real step (step(): the app's
-   code is running, the first sign-in answer, the first screen). Never on a timer, so it never sits at 90%. */
+/* ---- #cubbySplash ----
+   The iOS launch screen stays until this page has painted the SAME picture: the face on cream, long side 22% of the
+   longer screen side, centred 46% down that square (tools/gen_splash.py). Then this one carries the wait; its strip
+   moves only on a real step. */
 #cubbySplash{position:fixed;inset:0;z-index:2147483600;background:#F7F2E8;overflow:hidden;
   --sp-cx:50%;--sp-s:min(max(100vw,100vh),1000px);--sp-cy:calc(50vh - .04 * var(--sp-s));
   transition:opacity var(--mo-enter) var(--ease-fade);}
@@ -2255,11 +2236,11 @@ html[data-theme="night"]:not([data-native]) #cubbySplash{background:#1A1614;}
 #cubbySplash .sp-words{position:absolute;left:0;right:0;top:calc(var(--sp-cy) + .0954 * var(--sp-s) + 20px);padding:0 20px;
   display:flex;flex-direction:column;align-items:center;text-align:center;}
 #cubbySplash .sp-name{margin:0;font:600 34px/1.1 var(--font-display);letter-spacing:-.01em;color:#2C2521;}
-/* The tagline's 600 weight from the file <head> already preloads: Nunito Sans is one variable font saved
-   under every weight's name, so the 600 name would be a second download of the same bytes, arriving late
-   and reflowing the line on a cold open. Same URL, same request; the variable axis draws the 600. */
+/* The tagline and the writer's name draw from the Nunito Sans file <head> already preloads (one variable font),
+   under its own name, so no second download arrives late and reflows them on a cold open. The 4px each side
+   keeps the tagline on one line at 320px in this font too, so nothing moves when it lands. */
 @font-face{font-family:'Cubby Boot Sans';font-style:normal;font-weight:600;font-display:swap;src:url(fonts/nunitosans-400-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+FEFF,U+FFFD;}
-#cubbySplash .sp-tag{margin:8px 0 0;max-width:340px;font:600 16px/1.4 "Cubby Boot Sans","Nunito Sans",system-ui,-apple-system,sans-serif;
+#cubbySplash .sp-tag{margin:8px -4px 0;max-width:340px;font:600 16px/1.4 "Cubby Boot Sans","Nunito Sans",system-ui,-apple-system,sans-serif;
   color:#6E635B;text-wrap:balance;}
 #cubbySplash .sp-prog{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;width:120px;margin-top:34px;
   opacity:0;transition:opacity var(--mo-cross) var(--ease-fade);}
@@ -2272,14 +2253,20 @@ html[data-theme="night"]:not([data-native]) #cubbySplash{background:#1A1614;}
 #cubbySplash .sp-line{margin:12px 0 0;text-align:center;font:700 17px/1.4 "Nunito Sans",system-ui,-apple-system,sans-serif;color:#6E635B;
   opacity:0;transition:opacity var(--mo-cross) var(--ease-fade);}
 #cubbySplash .sp-line.on{opacity:1;}
-@media(max-height:500px){#cubbySplash .sp-tag{display:none;}#cubbySplash .sp-prog{margin-top:18px;}}
-/* A broken boot: the card's own title says who it is, so the name and tagline step aside, and on a screen too short
-   for it the card moves up (and the face goes) so "Try again" is always on screen: the splash cannot scroll. */
+/* The quote. A status message is the same line without .q. */
+#cubbySplash .sp-line.q{margin-top:26px;max-width:330px;font:600 18px/1.4 var(--font-display);color:#2C2521;text-wrap:balance;}
+#cubbySplash .sp-line cite{display:block;margin-top:8px;font:600 13px/1.4 "Cubby Boot Sans","Nunito Sans",system-ui,sans-serif;color:#6E635B;}
+#cubbySplash.sp-snug .sp-tag{display:none;}
+@media(min-height:501px){#cubbySplash.sp-snug .sp-prog,#cubbySplash.sp-snug .sp-line.q{margin-top:18px;}}
+@media(max-height:600px){#cubbySplash .sp-tag{display:none;}#cubbySplash .sp-prog{margin-top:18px;}#cubbySplash .sp-line.q{margin-top:18px;font-size:var(--fs-input);line-height:1.35;}}
+@media(max-height:500px){#cubbySplash .sp-line.q{max-width:640px;margin-top:6px;}#cubbySplash .sp-line cite{margin-top:2px;}#cubbySplash .sp-line.long{display:none;}}
+/* Failed boot: the card replaces name and tagline, and moves up (face hidden) if the screen is too short. */
 #cubbySplash.sp-failed .sp-name,#cubbySplash.sp-failed .sp-tag{display:none;}
 #cubbySplash.sp-failed .sp-fail{margin-top:0;}
 #cubbySplash.sp-tight .sp-face{visibility:hidden;}
 html[data-theme="night"]:not([data-native]) #cubbySplash .sp-name{color:#F2EAE0;}
-html[data-theme="night"]:not([data-native]) #cubbySplash .sp-tag,html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line{color:#C4B8AB;}
+html[data-theme="night"]:not([data-native]) #cubbySplash .sp-tag,html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line,html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line cite{color:#C4B8AB;}
+html[data-theme="night"]:not([data-native]) #cubbySplash .sp-line.q{color:#F2EAE0;}
 html[data-theme="night"]:not([data-native]) #cubbySplash .sp-prog i{background:#3A322D;}
 html[data-theme="night"]:not([data-native]) #cubbySplash .sp-prog i::before{background:#E3A6C0;}
 #cubbySplash.sp-out{opacity:0;pointer-events:none;}
@@ -2298,22 +2285,83 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   #cubbySplash.sp-live .sp-face,#cubbySplash.sp-in{animation:none!important;}
 }
 </style>
+<script>setTimeout(function(){var h=document.querySelector('link[rel=expect]');if(h)h.remove()},1000)</script>
 </head>
 <body>
-<div id="cubbySplash" role="status" aria-label="Opening Cubby"><img class="sp-face" src="splash-face.webp" alt="" width="640" height="555" fetchpriority="high"><div class="sp-words"><p class="sp-name" aria-hidden="true">Cubby</p><p class="sp-tag">The calm, private place for your family.</p><div class="sp-prog" role="progressbar" aria-label="Progress" aria-hidden="true" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" aria-valuetext="Starting"><i></i><i></i><i></i></div><p class="sp-line" aria-live="polite"></p></div></div>
+<div id="cubbySplash" role="status" aria-label="Opening Cubby"><img class="sp-face" src="splash-face.webp" alt="" width="640" height="555" fetchpriority="high"><div class="sp-words"><p class="sp-name" aria-hidden="true">Cubby</p><p class="sp-tag">The calm, private place for your family.</p><div class="sp-prog" role="progressbar" aria-label="Progress" aria-hidden="true" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" aria-valuetext="Starting"><i></i><i></i><i></i></div><p class="sp-line" aria-live="polite"></p><script>
+/* This open's quote (app/quotes.js left it). Inside #cubbySplash, so no frame is without it. Stored after paint. */
+(function(){
+  var d=document, sp=d.getElementById('cubbySplash'), line=sp.querySelector('.sp-line');
+  var Q=['Begin at the beginning.','Lewis Carroll'], RING='cubby-quotes', was=null, turned='', r=null;
+  var str=function(s){ return typeof s=='string' && s.length>0 && s.length<160; };
+  try{
+    was=localStorage.getItem(RING);
+    var p=JSON.parse(was)||[];
+    if(p.length && p.every(function(x){ return str(x[0]) && str(x[1]); })){
+      r=p; turned=was;
+      Q=r[0];
+    }
+  }catch(e){}
+  line.keep=function(){
+    if(was===false) return;
+    try{ if(localStorage.getItem(RING)===was){ if(turned) localStorage.setItem(RING,turned); else localStorage.removeItem(RING); } }catch(e){}
+    was=false;
+  };
+  function put(q){
+    line.textContent=q[0]; var c=d.createElement('cite'); c.textContent=q[1]; line.appendChild(c);  // as text
+    line.className='sp-line on'+(q[0].length>60?' q long':' q');
+  }
+  line.cut=function(){ return getComputedStyle(line).display=='none' || line.getBoundingClientRect().bottom>innerHeight-(innerWidth>innerHeight?16:24); };
+  // A status, or the quote: as it is, else no tagline, else a short one, else none. Never cut (or hidden).
+  line.say=function(msg){
+    line.msg=msg; sp.classList.remove('sp-snug');
+    if(msg){ line.textContent=msg; line.className='sp-line on'; return; }
+    var q=line.quote||Q; put(q);
+    if(line.cut()){
+      sp.classList.add('sp-snug');
+      if(line.cut()){
+        var short=(r||[]).filter(function(x){ return x[0].length<=60; });
+        for(q=null; !q && short.length;){ put(short[0]); if(line.cut()) short.shift(); else q=short[0]; }
+        if(!q){ line.textContent=''; line.className='sp-line'; }
+      }
+    }
+    line.quote=q;
+  };
+  line.say();
+  var k=r && line.quote ? r.indexOf(line.quote) : -1;
+  if(k>=0){ r.splice(k,1); line.quote[2]=1; r.push(line.quote); turned=JSON.stringify(r); }
+  requestAnimationFrame(function(){ requestAnimationFrame(line.keep); });
+})();
+</script></div></div>
+<i id="sp-end" hidden></i>
+<!-- The splash is parsed: now ask for every script the first screen waits on, while the rest of this long
+     page is still arriving (the scripts at the very end were once found only when all of it had: 5.8 s of
+     nothing on a cold launch). Preloading only starts the download early; each script still runs where its
+     tag is. The splash's strip counts them. Then the two fonts; these URLs must be the ones fonts.css names,
+     or the preload is a second download of the same bytes. tools/splash_check.js keeps them here. -->
+<link rel="preload" as="script" href="landing.js">
+<link rel="preload" as="script" href="log-guide.js">
+<link rel="preload" as="script" href="teach-data.js">
+<link rel="preload" as="script" href="teach.js">
+<link rel="preload" as="script" href="teach-ui.js">
+<link rel="preload" as="script" href="vax-card.js">
+<link rel="preload" as="script" href="store-firebase.js">
+<link rel="preload" as="script" href="usage-allowlist.js">
+<link rel="preload" as="script" href="cubby-track.js">
+<link rel="preload" as="script" href="voice-log.js">
+<link rel="preload" as="script" href="cubby-extras.js">
+<link rel="preload" as="script" href="growth-data.js">
+<link rel="preload" as="script" href="pregnancy-data.js">
+<link rel="preload" as="script" href="reads-data.js">
+<link rel="preload" as="script" href="since-rules.js">
+<link rel="preload" as="script" href="native-bridge.js">
+<link rel="preload" as="font" type="font/woff2" href="fonts/nunitosans-400-latin.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="fonts/fraunces-400-latin.woff2" crossorigin>
 <script>
-/* The one splash: the only thing on screen from the first frame until the first real screen (the
-   sign-in door, a card that explains itself, or her Cubby). store-firebase.js drives it through
-   window.cubbyBootSplash (show, from showStatus; not window.cubbySplash, which is the element itself by id; it leaves on its own once a real screen is painted).
-   There is no other loader at boot. tools/splash_check.js watches it frame by frame in a real browser.
-
-   NATIVE: capacitor.config.json has launchAutoHide false, so the iOS launch screen stays until this
-   says so, and this says so once the face has decoded and two frames have painted it: the two
-   pictures are identical, so the hand-over cannot be seen. hide() is a no-op once hidden, so it is also
-   asked again a little later (the plugin ignores a hide that lands before its own fade-in finished),
-   and native-bridge.js asks at 8 s whatever happens here. A page that never runs at all (offline first
-   launch, a captive portal) is covered natively: native-ios/App/CubbyLaunch.swift hides the launch
-   screen at 8 s and gives touches back, whatever the web does. */
+/* The splash, until the first real screen (tools/splash_check.js). store-firebase.js drives window.cubbyBootSplash
+   (window.cubbySplash is the element).
+   NATIVE: launchAutoHide is false; hide() is asked once the face is painted, and again (one that lands before the
+   plugin's fade-in ends is ignored). native-bridge.js and CubbyLaunch.swift give up on it at 8 s. */
 (function(){
   var d=document, de=d.documentElement, sp=d.getElementById('cubbySplash');
   if(!sp) return;
@@ -2323,12 +2371,9 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   if(native){
     try{ de.setAttribute('data-native', (cap.getPlatform && cap.getPlatform()) || 'native'); }catch(e){}
   }
-  /* NATIVE geometry. The web view sits inside the safe areas (ios.contentInset "always") while the launch
-     screen fills the whole window, so the face is placed in WINDOW points less the web view's top and
-     left insets. Those come from the app itself: native-ios/App/CubbyLaunch.swift hands over the window's
-     size and real safeAreaInsets as window.__cubbySafeArea (and again through cubbyBootSplash.inset, for
-     a page that was already parsing). Only without them is the split guessed from the screen: a
-     home-indicator phone loses 34 pt at the bottom, a Face ID iPad 20, a landscape phone all of it. */
+  /* NATIVE geometry: the web view is inside the safe areas, the launch screen fills the window, so the face is placed
+     less the top and left insets (CubbyLaunch.swift: __cubbySafeArea, or inset()). Guessed without them: bottom 34 pt
+     on a home-indicator phone, 20 on a Face ID iPad, all of it on a sideways phone. */
   var geo=null, geoWait=null;
   function geoOk(g){ return !!(g && g.w>0 && g.h>0 && g.top>=0); }
   function place(){
@@ -2346,6 +2391,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
       sp.style.setProperty('--sp-s', S+'px');
       sp.style.setProperty('--sp-cy', (h/2 - .04*S - top)+'px');
       sp.style.setProperty('--sp-cx', (w/2 - left)+'px');
+      if(line.cut()) again();  // the words have just moved
     }catch(e){}
   }
   if(native){ try{ if(geoOk(window.__cubbySafeArea)) geo=window.__cubbySafeArea; }catch(e){} place(); }
@@ -2354,33 +2400,21 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     if(native) place();
     if(geoWait){ var f=geoWait; geoWait=null; requestAnimationFrame(function(){ requestAnimationFrame(f); }); }
   }
-  // Loss-safe on purpose: the home, the parent and the small chaos, never the baby's body.
-  var LINES=['Putting the kettle on…','Finding the other sock…','Folding the tiny washing…','Brewing you a fresh coffee…',
-    'Smoothing out the day…','Gathering your little moments…','Plumping the cushions…','Tidying the nook…',
-    'Letting the quiet settle…','Dusting off the memories…','Untangling the muslins…',
-    'Lining up the good bits…','Taking a deep breath…','Almost there…'];
   var reduce=false; try{ reduce=matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
-  var now=function(){ return Math.round(performance.now()); }, S=window.__cubbySplash={shownAt:0, nativeHid:[], fadeAt:0, goneAt:0, shows:1, fails:0, steps:[]};
-  var stepN=0, gone=false, failed=false, lead=null, idx=Math.floor(Math.random()*LINES.length), rot=null, linesT=null, mo=null;
+  var now=function(){ return Math.round(performance.now()); }, S=window.__cubbySplash={shownAt:0, nativeHid:[], fadeAt:0, goneAt:0, shows:1, fails:0, steps:[], quote:line.quote};
+  var stepN=0, gone=false, failed=false, stripT=null, asked=false, mo=null;
   var test=/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /[?&](e2e|fsemu)=/.test(location.search) && !/[?&]splashfade=1/.test(location.search);
 
   function hideNative(){
     if(!native) return;
     try{ var P=cap.Plugins && cap.Plugins.SplashScreen; if(P && P.hide){ P.hide({fadeOutDuration:200}); S.nativeHid.push(now()); } }catch(e){}
   }
-  function nextLine(){
-    var txt=lead || LINES[idx=(idx+1)%LINES.length]; lead=null;
-    if(reduce){ line.textContent=txt; line.classList.add('on'); return; }
-    line.classList.remove('on');
-    setTimeout(function(){ if(gone||failed) return; line.textContent=txt; line.classList.add('on'); }, line.textContent ? 420 : 0);
-  }
-  /* The strip: a segment fills only when its step has really happened, and never goes back. Before step 1
-     the first segment fills part-way, never past 90%, as the boot's own scripts (every one <head> names,
-     known before this runs) finish downloading: on a slow cold open that is most of the wait. */
+  /* A strip segment fills only when its step has happened. Before step 1 it fills to at most 90% as the boot's
+     scripts arrive (<head>'s own, and the ones preloaded above): on a slow cold open that is most of the wait. */
   var want={}, wantN=0, gotN=0, po=null;
-  // What a screen reader hears for each step. The strip stays out of the tree (aria-hidden) until it shows.
+  // For a screen reader; the strip is aria-hidden until it shows.
   var STEPS=['Starting','Loading','Almost ready','Ready'];
-  try{ [].forEach.call(d.querySelectorAll('head link[rel="preload"][as="script"],head script[src]'), function(el){ var u=el.href||el.src; if(u && !want[u]){ want[u]=1; wantN++; } }); }catch(e){}
+  try{ [].forEach.call(d.querySelectorAll('link[rel="preload"][as="script"],head script[src]'), function(el){ var u=el.href||el.src; if(u && !want[u]){ want[u]=1; wantN++; } }); }catch(e){}
   function paintStep(){
     if(!prog) return;
     for(var k=0;k<prog.children.length;k++){
@@ -2394,12 +2428,15 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     po.observe({type:'resource', buffered:true});
   }catch(e){ po=null; } }
   function step(n){ n=Math.min(3, +n||0); if(n<=stepN) return; stepN=n; S.steps.push([now(), n]); if(po){ po.disconnect(); po=null; } paintStep(); }
-  function startLines(){ if(rot||gone||failed) return; if(prog){ prog.classList.add('show'); prog.removeAttribute('aria-hidden'); } nextLine(); rot=setInterval(nextLine, 2600); }
-  function stopLines(){ clearTimeout(linesT); linesT=null; clearInterval(rot); rot=null; }
-  function armLines(){ stopLines(); linesT=setTimeout(startLines, 1200); }
+  // The strip's room is there from the first frame, so the quote never moves for it.
+  function armStrip(){ clearTimeout(stripT); stripT=setTimeout(function(){ if(!gone && !failed && prog){ prog.classList.add('show'); prog.removeAttribute('aria-hidden'); } }, 1200); }
+  // The list, only after a real screen: it swaps shown quotes for fresh ones.
+  function more(){
+    if(asked) return; asked=true;
+    requestAnimationFrame(function(){ requestAnimationFrame(function(){ line.keep(); var s=d.createElement('script'); s.src='quotes.js'; d.head.appendChild(s); }); });
+  }
   function handOff(){ hideNative(); setTimeout(hideNative, 1000); setTimeout(hideNative, 3000); }
-  /* The hand-over waits for the real geometry, briefly: a face placed on a guess and then moved would be
-     the one jump this is here to hide. 600 ms at most, then the guess it is. */
+  /* Hand-over waits for real geometry, 600 ms at most: a guessed face that then moved would be a visible jump. */
   function live(){ requestAnimationFrame(function(){ requestAnimationFrame(function(){
     if(!S.shownAt) S.shownAt=now();
     sp.classList.add('sp-live');
@@ -2409,24 +2446,19 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   }); }); }
   function arrived(){ if(img.decode) img.decode().then(live, live); else live(); }
   if(img.complete && img.naturalWidth) arrived(); else { img.addEventListener('load', arrived); img.addEventListener('error', live); }
-  paintStep(); armLines();
+  paintStep(); armStrip();
 
-  /* A real screen is up: the door or a card in #llAuthOv, or the app itself with no overlay. Boot's own
-     cover (#llAuthOv.ll-booting, kept so everything that asks "is the overlay still up?" still can)
-     is not a screen. Watching for it, rather than trusting every path to call us, is what makes a
-     forgotten path a slower fade instead of a splash that never leaves. */
-  /* Anything that asks her something or tells her something before the first screen is a screen too,
-     even with the boot cover gone and #app still the static page under it: the invite question (#sheet,
-     outside #app), the invite notes, the access-lost note, a store sheet, the goodbye. Each used to sit
-     under the splash, which then never left (store-firebase.js hideOverlay() also calls done()). */
+  /* A real screen: the door or a card in #llAuthOv (not boot's .ll-booting cover), or the app. Watched, so a path
+     that forgets to call done() only fades later. */
+  /* A question or note before the first screen is a screen too (store-firebase.js hideOverlay() also calls
+     done()): each once sat under a splash that never left. */
   var FRONT='#sheet.show,#ll-invite-mismatch,#ll-access-lost,#llModalOv,#cb-del-goodbye';
   function painted(){
     if(d.querySelector(FRONT)) return true;
     var ov=d.getElementById('llAuthOv');
     if(ov) return !ov.classList.contains('ll-booting') && !!ov.firstElementChild;
-    /* #app's static markup starts with the seo-fallback's style and noscript tags, about 1.7 KB before
-       its main element: a slow download can stop the parser between them, and that half page is not a
-       screen (it once sent the splash away at 2 s on a slow cold boot; tools/splash_check.js). */
+    /* #app's static markup opens with 1.7 KB of seo-fallback style and noscript before its main: a slow parse can
+       stop there, and that is not a screen (tools/splash_check.js). */
     var app=d.getElementById('app');
     var first=app&&app.firstElementChild;
     return !!(first && first.tagName!=='STYLE' && first.tagName!=='NOSCRIPT' && !d.getElementById('seo-fallback'));
@@ -2436,11 +2468,10 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
   watch();
 
   function remove(){ if(!gone) return; S.goneAt=now(); if(sp.parentNode) sp.parentNode.removeChild(sp); sp.classList.remove('sp-out','sp-live','sp-in'); }
-  /* One fade, after the first screen has settled: its first renders come in a burst (four or five in
-     300 ms after a signed-in boot), so wait for 150 ms without a change, never more than 800 ms. */
+  /* One fade, once the first screen settles (150 ms without a change, 800 ms at most). */
   function done(){
-    if(gone) return; step(3); gone=true; stopLines(); unwatch(); hideNative();
-    // A card from fail() goes with the splash, so a later show() never brings it back without its lines.
+    if(gone) return; step(3); gone=true; clearTimeout(stripT); unwatch(); hideNative(); more();
+    // A card from fail() goes with the splash, so a later show() never brings it back without its line.
     if(failed){ failed=false; unfail(); }
     if(test){ remove(); return; }
     sp.style.pointerEvents='none';
@@ -2450,10 +2481,9 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     q.observe(d.body,{childList:true,subtree:true,attributes:true});
     quietT=setTimeout(fade,150); capT=setTimeout(fade,800);
   }
-  /* Back up after boot ("Setting things up…" while a join lands). Same splash, same lines. */
+  /* Back up after boot ("Setting things up…" while a join lands). Same splash, same quote. */
   function show(msg){
     var meaningful=msg && msg!=='Loading…' && msg!=='Loading...';
-    if(meaningful) lead=msg;
     var wasFailed=failed;
     if(failed){ failed=false; unfail(); }
     if(gone){
@@ -2461,16 +2491,17 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
       gone=false; S.shows++; sp.style.pointerEvents=''; sp.classList.remove('sp-out');
       stepN=1; paintStep(); if(prog){ prog.classList.remove('show'); prog.setAttribute('aria-hidden','true'); }
       if(!sp.parentNode){ d.body.appendChild(sp); sp.classList.add('sp-in','sp-live'); }
-      line.textContent=''; line.classList.remove('on');
-      armLines();
-    } else if(wasFailed){ line.textContent=''; line.classList.remove('on'); armLines(); }   // fail() stopped them
-    else if(meaningful && rot){ nextLine(); }
+      line.say(meaningful?msg:''); armStrip();
+    } else {
+      // Up since the page opened, the quote stays; a status is for a splash that came back, or after the card.
+      if(meaningful && (wasFailed || S.shows>1)) line.say(msg); else if(wasFailed) line.say();
+      if(wasFailed) armStrip();   // fail() stopped it
+    }
     watch();
   }
-  /* The boot itself broke: a script never arrived, or never ran. Say so where she is already looking,
-     in the connectivity card's own words (app/firebase-init.js), and give her the one thing that helps. */
+  /* Boot broke: say so here, in the connectivity card's words (app/firebase-init.js). */
   function fail(){
-    if(gone || failed) return; failed=true; S.fails++; stopLines(); hideNative();
+    if(gone || failed) return; failed=true; S.fails++; clearTimeout(stripT); hideNative();
     line.style.display='none'; if(prog) prog.style.display='none';
     var f=d.createElement('div'); f.className='sp-fail';
     f.innerHTML='<p>Cubby needs a moment</p><span>We could not finish loading. Check your connection, then try again.</span><button type="button">Try again</button>';
@@ -2479,8 +2510,7 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
     sp.classList.add('sp-failed');
     fit();
   }
-  /* The card must stay on screen: lift the words above the bottom edge, and hide the face if it would sit
-     under them. Measured from scratch each time, so turning the phone after the card is up refits it. */
+  /* Keep the card on screen: lift it, hide the face if under it; re-run on a turn. */
   function fit(){
     if(!failed || !words) return;
     try{
@@ -2492,16 +2522,15 @@ html[data-theme="night"]:not([data-native]) #cubbySplash .sp-fail span{color:#C4
       }
     }catch(e){}
   }
-  if(window.addEventListener){ window.addEventListener('resize', fit); window.addEventListener('orientationchange', function(){ requestAnimationFrame(fit); }); }
+  // Measured again on a turn, or if its font arrives and it no longer fits.
+  function again(){ if(!gone && !failed && !line.msg){ line.say(); if(S) S.quote=line.quote||S.quote; } }
+  if(d.fonts && d.fonts.ready) d.fonts.ready.then(function(){ if(line.cut()) again(); });
+  if(window.addEventListener){ window.addEventListener('resize', fit); window.addEventListener('resize', again); window.addEventListener('orientationchange', function(){ requestAnimationFrame(fit); }); }
   function unfail(){ var f=sp.querySelector('.sp-fail'); if(f) f.remove(); line.style.display=''; if(prog) prog.style.display=''; sp.classList.remove('sp-failed','sp-tight'); if(words) words.style.top=''; }
   window.cubbyBootSplash={show:show, done:done, fail:fail, step:step, inset:inset, isUp:function(){ return !gone; }};
   window.cubbyBootFail=function(){ if(!gone) fail(); };
-  /* Every boot script has run by DOMContentLoaded. If by then nothing has taken the screen, not even the
-     boot's own cover, store-firebase.js never got going (lost, or it threw), and nothing else would ever
-     say so. Any boot that has not put a screen up by 30 s gets the same card, including one stalled under
-     its own cover (#llAuthOv.ll-booting: signed in, then the household never answered), which used to be
-     exempt and turned the lines for good. If the page finishes after all, the first screen or showStatus()
-     takes the card down again. */
+  /* No screen and no boot cover soon after DOMContentLoaded (store-firebase.js never ran), or no screen by 30 s:
+     the card. A screen that does arrive takes it down. */
   d.addEventListener('DOMContentLoaded', function(){ setTimeout(function(){
     if(!gone && !d.getElementById('llAuthOv') && !painted()) fail();
   }, 2500); });
@@ -2770,7 +2799,7 @@ function cubbyLayoutClean(raw){
    'feed', so the alert pills move as a group unless their own anchor is reordered. */
 const HOME_WIDGETS = {
   top:    [['coach',0],['consent',1]],
-  feed:   [['away',0],['hero',0],['tips',0],['get-started',0],['guide',0],['teach',0],['nudge',0],['alerts',1],['server',0],['ask',0],['good-read',0]],
+  feed:   [['away',0],['hero',0],['tips',0],['get-started',0],['guide',0],['teach',0],['nudge',0],['alerts',1],['server',0],['terms',0],['ask',0],['good-read',0]],
   alerts: [['dose',1],['vaccine',1],['illness',1],['fever',1],['visit',1],['month',0],['poster',0],['child',0],['preg-weeks',1],['install',0]]
 };
 function cubbyConfigClean(raw){
@@ -3134,7 +3163,8 @@ async function persist(){ await Store.save(state); try{ maybeSyncReminders(); }c
    at all: never 'local' (the rules refuse it, and myUid() says 'local' before auth restores); a stray 'local' is replaced. An author the
    entry already has is kept. Never throws: a door that logs must not fail over a label. */
 function stampAuthor(ev){
-  try{ const u=window.LL&&window.LL.auth&&window.LL.auth.currentUser; if(u&&u.uid&&ev&&(!ev.authorId||ev.authorId==='local')) ev.authorId=u.uid; }catch(_){}
+  // Whose page it is (LL.hhUid), before who is signed in: while another account signs in over this one, those are two people.
+  try{ const L=window.LL, u=L&&(L.hhUid||(L.auth&&L.auth.currentUser&&L.auth.currentUser.uid)); if(u&&ev&&(!ev.authorId||ev.authorId==='local')) ev.authorId=u; }catch(_){}
   return ev;
 }
 function addEvent(ev){
@@ -3270,8 +3300,8 @@ function firstEntryLine(){
     <button class="ww-x" onclick="dismissFirstEntryLine()" aria-label="Hide this">×</button>
   </div>`;
 }
-function commitEvent(payload){
-  const targets=targetsResolved();
+function commitEvent(payload,targets){
+  targets=targets||targetsResolved();
   /* notes is part of the shape: two wet nappies half a second apart with the same words is still a
      slip, but one with "streak of blood" and one without is two different things a parent said, and
      dropping the second silently while the toast reads "note saved" loses the words that mattered.
@@ -3479,8 +3509,14 @@ window.cubbyEmptyPage=function(){
   // Nor anything under way that a screen would go on with. Her count and her timer are on her record (kickOpen, contractionOpen);
   // only the page forgets them. tools/left_on_page_check.js asks this of every variable the page changes.
   _visit++; surfaceDayTs=now(); surfacePicked=false; _recording=false;
-  photoEditor=null; prepState=null; kickSession=null; kickResumed=false; kickGapped=false; contractionRunning=null; contractionResumed=false; customAllergyDraft='';
-  momentsBrowseOpen=false; albumFilter='all'; _doneShot=null;   // her Album as she left it, and the photo she just finished
+  photoEditor=null; prepState=null; kickSession=null; kickResumed=false; kickGapped=false; contractionRunning=null; contractionResumed=false; customAllergyDraft={};
+  _termsAsk=null; momentsBrowseOpen=false; albumFilter='all'; _doneShot=null; endSheetFor=null;   // her Album as she left it, and the photo she just finished
+  // And what the other files keep: each has its own forget().
+  try{ window.CubbyVaxCard.forget(); }catch(e){}
+  try{ window.CubbyVoice.forget(); }catch(e){}
+  try{ window.CubbyTeachUI.forget(); }catch(e){}
+  try{ window.CubbyTeach.forget(); }catch(e){}
+  try{ window.CubbyExtras.forget(); }catch(e){}
   try{ hideToast(); }catch(e){}
   try{ hideLoader(); }catch(e){}
   sweepPage(false);
@@ -3818,7 +3854,7 @@ function runDeepLink(dl){ try{
       else if(!hasPreg && !hasBaby){ var p2=_fn('openPlanningSetup'); if(p2) p2(); }
       // a baby at home (with or without a kept pregnancy): "we're trying 🌱" is the wrong door, swallow it
     }
-    else if(dl.stage==='expecting'){ if(hasPreg){ var g=_fn('pregGo'); if(g) g('week'); } else { var e=_fn('openExpectingSetup'); if(e) e('due'); } }
+    else if(dl.stage==='expecting'){ if(hasPreg){ var g=_fn('pregGo'); if(g) g('week'); } else { var e=_fn('openStartPregnancy'); if(e) e(); } }
     else if(dl.stage==='baby'){ var ab=_fn('openAddBaby'); if(ab) ab({onboarding:!hasBaby}); }
     return;
   }
@@ -4343,6 +4379,8 @@ const UI_ACTIONS={
   // The ask cards (askCard): the first-open coach marks and the install card say Got it or Not now.
   dismissCoach:(tab)=>dismissCoach(tab),
   dismissTip:(key)=>dismissTip(key),
+  termsRead:()=>termsRead(),
+  termsClose:()=>termsClose(),
   // The Health log sheets' chips (chipRow): symptom, doctor type, visit reason and doctor, today I noticed.
   pickSymptom:(s)=>pickSymptom(s),
   pickDocRole:(r)=>pickDocRole(r),
@@ -5263,8 +5301,8 @@ function daySurface(){
     notesLane = `<div class="note-empty">
       <div class="qod-none">${isToday?'Nothing yet today.':'Nothing was left on this day.'}</div>
       <div class="qod-hint">${solo?'Leave a word for yourself, or for whoever you invite later.':'Leave a word for whoever has baby next, like "slight cold today, extra cuddles, last fed 8am".'}</div>
-      <div class="qod">${escapeHtml(quoteOfDay(ts))}</div>
-      <div class="qod-by">Cubby · ${escapeHtml(dayLabel(ts))}</div>
+      ${myLossHolding()?'':/* the daily line stays away while Cubby keeps things quiet, on every day */`<div class="qod">${escapeHtml(quoteOfDay(ts))}</div>
+      <div class="qod-by">Cubby · ${escapeHtml(dayLabel(ts))}</div>`}
     </div>`;
   } else {
     /* One list newest-first, not pins then last night then today. Drawn as three groups, the
@@ -5634,7 +5672,7 @@ function renderHome(){
   /* Everything the old template called inline, called here in the same order (rule 2 above). */
   const greet = meGreeting();
   const subLine = myLossHolding() ? quietLossLine() : (away ? '' : `<div class="greeting-sub">${homeNudgeLine()}</div>`);
-  const sinceFeed = sinceCard('feed','Last feed', lastFeed);
+  const sinceFeed = sinceCard('feed','Last feed', lastFeed, '', feedSideWord(lastFeed));
   const sinceSleep = sinceCard('sleep','Last sleep', lastSleep, ts?'Asleep now':'');
   const sinceNappy = sinceCard('diaper','Last nappy', lastDiaper);
   const firstLine = firstEntryLine();
@@ -5671,6 +5709,10 @@ function renderHome(){
     if(waits('get-started', w['get-started'])) homeWait['get-started']=1;
     gentle.forEach(id=>{ if(waits(id, al[id])) al[id]=''; });
     if(waits('guide', w.guide)) homeWait.guide=1;
+    // The word about our terms, before the team's card; not while a pill or a request is already up.
+    const pillUp = !!(w.consent || homeOrder('alerts').some(id=>al[id]));
+    w.terms = (!kept && !quiet && !pillUp && !homeHidden('terms')) ? termsNote() : '';
+    waits('terms', w.terms);
     // The team's card (config/app layout.homeCard) ranks after Get started, the celebrations and the guide
     // (20 Nov review: the January Pro card stacked under onboarding) and before the nudge, coach mark, tips
     // and good read. serverCard() spends the session's one ask, so it is built only while nothing holds the
@@ -5915,7 +5957,7 @@ function handoverBabies(){
 }
 function handoverInput(own){
   const bs=handoverBabies();
-  return { now: now(), events: state.events, own: own,
+  return { now: now(), events: state.events, own: own, historyPending: historyPending(),
     babies: bs.map(x=>{ const t=timersFor(x.id).sleep;
       // What usually happens rides along only where the card itself would say it (rhythmOpen decides, once).
       // A hidden card says nothing here either: she put it away, so the note does not bring it back.
@@ -6256,7 +6298,9 @@ function migrateSeenOnce(){
    through to saveFile(), and in the wrapper saveFile() routes to the real iOS share sheet via the
    native bridge. So the button is always shown now, and named for what it will actually do, rather
    than promising "Share" to a desktop browser that can only download. */
-function shareVerb(){ return (navigator.share||window.cubbyNativeSaveFile)?'Share':'Save'; }
+function hasShare(){ return !!(navigator.share||window.cubbyNativeSaveFile); }
+/* Where nothing can share, a sheet with its own save button shows that one alone, never a second "Save". */
+function shareVerb(){ return hasShare()?'Share':'Save'; }
 
 /* ---- coach marks (one-time hints) & contextual nudges ---- */
 /* A tab introducing itself, once. It now asks the teaching ledger first, which is what stops four
@@ -6276,6 +6320,47 @@ function tipLine(key,text){
   return `<div class="tip-line"><span>💡 ${text}</span><button onclick="dismissTip('${hArg(key)}')">Got it</button></div>`;
 }
 function dismissTip(key){ markSeen('tip_'+key); render(); }
+/* "We've updated our terms", once per person (terms/ section 12 promises a word about a material change).
+   For every account made up to the end (UTC) of the day the terms are dated, because one made earlier that day
+   agreed to the old ones; whoever signs up later agrees to these. An account with no date to read is told.
+   Closing it is kept on her own users doc (termsSeen, read on the boot's one read of it), so her other phone
+   does not say it again. It waits for the server's answer: this phone's copy may not know she closed it there.
+   A quiet strip that blocks nothing, the same words in every stage, placed below what she came for because it
+   arrives late. Never while she is held after a loss: that screen says there is nothing she needs to do. It is
+   not spent there either, so it comes once she has moved on.
+   For the next material change, move TERMS_EDITION with the date on terms/: test/terms-note.test.js fails until
+   the two are the same day. */
+const TERMS_EDITION='2026-12-29';
+let _termsAsk=null;   // the uid the server says has not seen this edition
+window.cubbyTermsSeen=function(uid,seen,sure){
+  if(typeof seen==='string' && seen>=TERMS_EDITION){ if(_termsAsk===uid) _termsAsk=null; }
+  else if(sure) _termsAsk=uid;
+  else return;
+  if(window.LL && window.LL.hhBooted) render();   // the server's answer can land after the first paint
+};
+function termsNote(){
+  let u=null; try{ u=window.LL.auth.currentUser; }catch(e){}
+  if(!u || _termsAsk!==u.uid || hasSeen('terms_'+TERMS_EDITION) || myLossHolding()) return '';
+  if(Date.parse((u.metadata&&u.metadata.creationTime)||'')>=Date.parse(TERMS_EDITION)+86400000) return '';   // new here
+  return alertPill({edge:'note', glyph:'📄', ink:false, small:true, title:'We’ve updated our terms',
+    sub:'Your family’s records are still yours.',
+    acts:[{label:'Read them', act:'termsRead', kind:'soft'},{label:'Close', act:'termsClose', kind:'quiet'}]});
+}
+function termsClose(){
+  // Only the person it was said to: a strip left on the page never answers for whoever signs in next.
+  let u=null; try{ u=window.LL.auth.currentUser; }catch(e){}
+  if(u && _termsAsk===u.uid){
+    markSeen('terms_'+TERMS_EDITION);
+    try{ if(window.LL.saveTermsSeen) window.LL.saveTermsSeen(u.uid,TERMS_EDITION); }catch(e){}
+  }
+  render();
+}
+function termsRead(){
+  // The way goodReadCard opens a page: the iPhone and Android apps take target=_blank into their own browser.
+  const a=document.createElement('a'); a.href='/terms/'; a.target='_blank'; a.rel='noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+  termsClose();
+}
 /* ---- Child stage: the home grows up with the baby. Quick log reshapes by age (feed/nappy/pump
    recede behind "More" once they are a toddler); reversible per baby. ---- */
 function actBtn(onclick,bg,c,ico,label,hint){ return `<button class="action" onclick="${onclick}"><div class="ico" style="background:${bg};color:${c}">${ico}</div><div class="label">${label}</div><div class="hint">${hint}</div></button>`; }
@@ -6384,7 +6469,8 @@ function quickTooEarly(a){
   if(!p||p.stage==='planning'||p.bornBabyId) return true;
   /* And the override is stamped with the pregnancy it was granted for, so "my midwife asked me to
      count from 26 weeks" cannot survive a loss and meet her again at seven weeks in the next one. */
-  if(p.id&&quickPrefs().early[a.k]===p.id) return false;
+  // Stamped by when the pregnancy began (pregStamp). An older stamp was an id no phone kept: not known, as before.
+  if(pregIsStamp(quickPrefs().early[a.k])) return false;
   return quickPregWeek()<a.minWeek;
 }
 function quickAvailable(stage){
@@ -6943,7 +7029,7 @@ function sinceAnchor(type, ev){
   if(type==='feed' && ev.dur>0) return ev.time + ev.dur;
   return ev.time;
 }
-function sinceCard(type,label,ev,nowText){
+function sinceCard(type,label,ev,nowText,extra){
   const m=TYPE_META[type];
   const at = sinceAnchor(type, ev);
   const since = nowText || (at ? fmtSince(at) : null);
@@ -6956,7 +7042,7 @@ function sinceCard(type,label,ev,nowText){
     <div class="dot" style="background:var(--${m.c})"></div>
     <div class="k">${label}</div>
     <div class="v ${since?'':'empty'}" ${live?`data-since="${at}"`:''}>${since||'not yet'}</div>
-    ${clock?`<div class="w">${clock}</div>`:''}
+    ${clock?`<div class="w">${clock}${extra?' · '+escapeHtml(extra):''}</div>`:''}
   </div>`;
 }
 /* ---------- TIMELINE ---------- */
@@ -7436,10 +7522,28 @@ function openSheet(html,accent){
      sheets are left exactly as they were. */
   var _h=(window.CubbyTeachUI&&CubbyTeachUI.sheetDot)?CubbyTeachUI.sheetDot(html):html;
   s.innerHTML='<div class="grab"></div>'+back+'<button class="sheet-x" type="button" onclick="closeSheet()" aria-label="Close">×</button>'+_h;
-  $('#scrim').classList.add('show'); s.classList.add('show');
+  $('#scrim').classList.add('show'); s.classList.add('show'); markSaving();
   refreshTickTargets();   // a sheet can hold a running timer, and the tick works off this list now
 }
-function sheetBack(){ var prev=_sheetStack.pop(); var s=$('#sheet'); if(!prev){ closeSheet(); return; } s.dataset.accent=prev.accent; _sheetAccent(s,prev.accent); s.innerHTML=prev.html; refreshTickTargets(); }
+function sheetBack(){ var prev=_sheetStack.pop(); var s=$('#sheet'); if(!prev){ closeSheet(); return; } s.dataset.accent=prev.accent; _sheetAccent(s,prev.accent); s.innerHTML=prev.html; markSaving(); refreshTickTargets(); }
+/* A sheet whose photo is still being saved shows it: its Save button says so, and nothing on it can be changed until
+   the answer is in. Drawn again after every redraw and on Back, so a sheet never comes back stuck. */
+const SAVE_BUTTONS={ 'saveMoment()':()=>momentDraft, 'saveJourneyMoment()':()=>glDraft, 'saveMilestone()':()=>msDraft, 'saveCustomMilestone()':()=>msDraft, 'saveRelMoment()':()=>relDraft, 'saveSolids()':()=>feedDraft, 'saveActivity()':()=>activityDraft };
+function markSaving(){
+  Object.keys(SAVE_BUTTONS).forEach(k=>{
+    const b=document.querySelector('#sheet [onclick="'+k+'"]'); if(!b) return;
+    const on=!!(SAVE_BUTTONS[k]()||{}).saving; if(on===b.disabled) return;
+    if(on) b.dataset.label=b.textContent;
+    b.textContent=on?'Saving…':b.dataset.label;
+    document.querySelectorAll('#sheet .rm,#sheet .btn-ghost,#sheet .btn-primary').forEach(x=>{ x.disabled=on; });
+  });
+}
+/* Is the sheet this save came from still the one on screen? A late answer closes only that one; one waiting behind
+   another sheet is let go, so Back does not lead to a moment that is already saved. */
+function saveSheetIsUp(k){
+  if(document.querySelector('#sheet.show [onclick="'+k+'"]')) return true;
+  _sheetStack=_sheetStack.filter(e=>e.html.indexOf('onclick="'+k+'"')<0); return false;
+}
 /* The first-run step opened Feed or Sleep and she closed it without logging: carry the wizard on now (who she
    is, then the invite), rather than leaving it to pop up over whatever she logs next. A save also closes the
    sheet, but render() has already cleared the flag by the time this looks. */
@@ -7572,7 +7676,10 @@ function openFeed(){
      half the time and cost a correcting tap at the worst hour. openPump has done this correctly
      for a while. */
   const lastBreast=feeds.find(e=>e.method==='breast'&&e.side);
-  feedDraft={method:def, side:(lastBreast&&lastBreast.side)||'left', amount:amount, unit:unit, notes:'', content:content, wAmount:wAmount, wUnit:wUnit, foods:[], solidAmount:'', solidUnit:'tbsp', photoData:null};
+  // The "Last time" line names the last nursing that is not after now: an entry dated ahead has not happened yet.
+  // Which side is lit is unchanged (lastBreast).
+  const lastDone=feeds.find(e=>e.method==='breast'&&e.side&&!(e.time>now()));
+  feedDraft={method:def, side:(lastBreast&&lastBreast.side)||'left', lastSide:(lastDone&&lastDone.side)||'', lastSideAt:lastDone?sinceAnchor('feed',lastDone):0, amount:amount, unit:unit, notes:'', content:content, wAmount:wAmount, wUnit:wUnit, foods:[], solidAmount:'', solidUnit:'tbsp', photoData:null};
   initTargets();
   initLogWhen();
   renderFeedSheet();
@@ -7589,6 +7696,17 @@ function setFeedUnit(kind,u){
   const o=feedDraft[k.o]||{v:+feedDraft[k.a]||0,u:was};
   feedDraft[k.a]=o.u===u?o.v:(u==='oz'?Math.round(o.v/ML_PER_OZ*10)/10:Math.round(o.v*ML_PER_OZ));
   feedDraft[k.u]=u; feedDraft[k.o]=o; renderFeedSheet();
+}
+/* The side buttons open on the side she used last (openFeed), and until now nothing said so. A
+   customer test (29 Dec 2026) read the lit button as "this side next", which for a mother who
+   alternates is the wrong one every time. Say what the highlight means and leave the choice hers:
+   a fact about the last feed, never advice about this one. */
+function feedSideWord(e){ return (e&&e.method==='breast'&&e.side)?(e.side==='both'?'both':e.side):''; }
+function feedLastSideLine(){
+  const d=feedDraft; if(!d||!d.lastSide) return '';
+  if(!(d.lastSideAt>0) || now()-d.lastSideAt>86400000) return '';   // a day on it is no help with this feed
+  const w=d.lastSide==='both'?'both sides':escapeHtml(d.lastSide)+' side';
+  return `<div class="feed-last-side" id="feedLastSide" style="font-size:var(--fs-small);color:var(--ink-soft);font-weight:600;margin-top:8px">Last time: ${w}${d.lastSideAt?', '+escapeHtml(fmtSince(d.lastSideAt)):''}</div>`;
 }
 function renderFeedSheet(){
   const d=feedDraft;
@@ -7618,7 +7736,7 @@ function renderFeedSheet(){
       <button class="${d.side==='left'?'on':''}" onclick="feedDraft.side='left';renderFeedSheet()">Left</button>
       <button class="${d.side==='right'?'on':''}" onclick="feedDraft.side='right';renderFeedSheet()">Right</button>
       <button class="${d.side==='both'?'on':''}" onclick="feedDraft.side='both';renderFeedSheet()">Both</button>
-    </div></div>
+    </div>${feedLastSideLine()}</div>
     <button class="btn-primary" onclick="startFeedTimer()">Start nursing timer</button>
     <button class="btn-ghost" onclick="openPastFeed()">Or log a past feed</button>`;
   } else if(d.method==='bottle'){
@@ -7818,7 +7936,7 @@ function openPastFeed(){
       <button class="${feedDraft.side==='left'?'on':''}" onclick="feedDraft.side='left';openPastFeed()">Left</button>
       <button class="${feedDraft.side==='right'?'on':''}" onclick="feedDraft.side='right';openPastFeed()">Right</button>
       <button class="${feedDraft.side==='both'?'on':''}" onclick="feedDraft.side='both';openPastFeed()">Both</button>
-    </div></div>
+    </div>${feedLastSideLine()}</div>
     ${timeStrip('when','Time')}
     <div class="field"><label>How long?</label>
       <div class="chip-row" style="flex-wrap:wrap;gap:8px;margin-bottom:10px">
@@ -8008,6 +8126,7 @@ function loadFoodPhoto(input){
 }
 function clearFoodPhoto(){ feedDraft.photoData=null; renderFeedSheet(); }
 async function saveSolids(){
+  if(feedDraft.saving) return;
   const extra=$('#solidNote')?$('#solidNote').value.trim():'';
   const foods=(feedDraft.foods||[]).slice();
   if(extra) foods.push(extra);
@@ -8021,9 +8140,7 @@ async function saveSolids(){
      a food Cubby knows: Cubby does not guess what is in a sentence somebody wrote. */
   payload.foods=notesToFoods(notes);
   if(!isNaN(amt)&&amt>0){ payload.amount=amt; payload.unit=feedDraft.solidUnit||'tbsp'; }
-  if(feedDraft.photoData){ const pid=uid(); await PhotoStore.set(pid,feedDraft.photoData); payload.photoId=pid; }
-  commitEvent(payload);
-  closeSheet(); render(); toast('Solids logged');
+  return saveEntry('saveSolids()',payload,'Solids logged');
 }
 // A photoId can be referenced from events, the gallery, milestones, journey moments (baby AND
 // owner-private pregnancy), relationship photos… A serialized-state scan catches every reference
@@ -8449,15 +8566,14 @@ function renderActivitySheet(){
     <button class="btn-primary" style="background:var(--note);--accent-ink:var(--on-note,var(--on-accent))" onclick="saveActivity()">Log it</button>`,'note');
 }
 async function saveActivity(){
+  if(activityDraft.saving) return;
   const name=$('#actName')?$('#actName').value.trim():'';
   const act=name||activityDraft.activity||'';
   const mins=parseInt($('#actMins')?$('#actMins').value:'',10);
   const notes=$('#actNote')?$('#actNote').value.trim():'';
   if(!act && !notes && !activityDraft.photoData){ toast('Add a tag, a note or a photo'); return; }
   const payload={type:'activity',activity:act||null,mins:(mins>0?mins:null),notes,time:getWhen('when')};
-  if(activityDraft.photoData){ const pid=uid(); await PhotoStore.set(pid,activityDraft.photoData); payload.photoId=pid; }
-  commitEvent(payload);
-  closeSheet(); render(); toast((act||'Moment')+' logged');
+  return saveEntry('saveActivity()',payload,(act||'Moment')+' logged');
 }
 /* legacy free-text note still supported for old entries */
 
@@ -9173,14 +9289,18 @@ function renderRelCapture(){
 }
 function loadRelPhoto(input){ const f=input.files[0]; if(!f)return; input.value=''; openPhotoPrep(f,{aspect:0.8,maxDim:1200,q:0.8},(data)=>{ relDraft.photoData=data; renderRelCapture(); },()=>{ renderRelCapture(); }); }
 async function saveRelMoment(){
-  const b=activeBaby(); if(!b||!relDraft) return;
-  const d=relDraft; if(!d.photoData){ toast('Choose a photo first'); return; }
-  let photoId=uid(); await PhotoStore.set(photoId,d.photoData);
+  const b=activeBaby(), d=relDraft; if(!b||!d||d.saving) return;
+  if(!d.photoData){ toast('Choose a photo first'); return; }
+  const me=myUid(), r=await savePregPhotoDraft(d,{preg:false}), photoId=d.photoId;
+  if(r.status==='stale'){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; } // another account or family is up now: nothing of this one is written into it
+  // Not saved: the entry keeps the photo it has ("New photo together" replaces one), and the sheet is there for another try.
+  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return; }
   const arr=journeyRel(b.id);
   let oldPid=null;
   if(d.pendingId){ const e=arr.find(r=>r.id===d.pendingId); if(e){ oldPid=e.photoId||null; e.photoId=photoId; e.at=now(); } }
   else { arr.push({id:uid(), relation:d.relation, label:d.label, photoId:photoId, at:now()}); }
-  relDraft=null; persist(); closeSheet(); render(); toast('Saved to the journey 🤍');
+  const up=relDraft===d&&saveSheetIsUp('saveRelMoment()'); if(relDraft===d) relDraft=null;
+  persist(); if(up) closeSheet(); render(); toast(r.status==='pending'?pregPhotoSaveToast(r):'Saved to the journey 🤍');
   if(oldPid&&oldPid!==photoId) maybeDelPhoto(oldPid);
 }
 // Tap a Together tile: view it, refresh the photo, make a keepsake, or remove it.
@@ -9448,7 +9568,7 @@ function openBirthDetails(){
     <div class="field"><label>Proud parents</label><input id="dParents" value="${escapeHtml(b.parents||'')}" placeholder="e.g. Aaron & Olivia"></div>
     <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="saveBabyDetails('${hArg(b.id)}')">Save details</button>`,'star');
 }
-let customAllergyDraft='';
+let customAllergyDraft={};   // what is half typed, by child: one child's allergy never waits in another's box
 function openFoodPrefs(){
   const b=activeBaby(); if(!b)return;
   openSheet(`${babyIdentity(b)}<div class="sub" style="margin:-8px 0 14px">How ${escapeHtml(b.name)} feeds, and anything to watch for.</div>
@@ -9474,7 +9594,7 @@ function openFoodPrefs(){
       <div class="chip-row" style="flex-wrap:wrap;gap:8px">${ALLERGENS.map(a=>{const t=a.toLowerCase();const on=(b.allergies||[]).includes(t);return `<div class="chip ${on?'sel':''}" onclick="toggleAllergy('${hArg(b.id)}','${hArg(t)}')">${a}</div>`;}).join('')}</div>
       ${(b.allergies||[]).filter(t=>!ALLERGENS.map(x=>x.toLowerCase()).includes(t)).map(t=>`<div class="chip sel" style="margin-top:8px" onclick="toggleAllergy('${hArg(b.id)}','${hArg(t)}')">${escapeHtml(capWord(t))} ✕</div>`).join('')}
       <div style="display:flex;gap:10px;margin-top:8px">
-        <input id="customAllergy" placeholder="Add another allergy" value="${escapeHtml(customAllergyDraft||'')}" oninput="customAllergyDraft=this.value" style="flex:1;border:2px solid var(--line);background:var(--surface-2);border-radius:14px;padding:12px 14px;font-weight:600;font-size:16px;font-family:var(--font-body);color:var(--ink)">
+        <input id="customAllergy" placeholder="Add another allergy" value="${escapeHtml(customAllergyDraft[b.id]||'')}" data-child="${escapeHtml(b.id)}" oninput="customAllergyDraft[this.dataset.child]=this.value" style="flex:1;border:2px solid var(--line);background:var(--surface-2);border-radius:14px;padding:12px 14px;font-weight:600;font-size:16px;font-family:var(--font-body);color:var(--ink)">
         <button class="btn-ghost" style="width:auto;padding:0 18px" onclick="addCustomAllergy('${hArg(b.id)}')">Add</button>
       </div>
       <div class="csub" style="margin-top:6px">So everyone caring for your baby can see what to watch for. Always follow your pediatrician's guidance on introducing allergens.</div>
@@ -9528,7 +9648,7 @@ function setFeedType(id,ft){ const b=state.babies.find(x=>x.id===id); if(b){ b.f
 function setSolids(id,on){ const b=state.babies.find(x=>x.id===id); if(b){ b.solidsStarted=!!on; persist(); } openFoodPrefs(); }
 function setDiet(id,d){ const b=state.babies.find(x=>x.id===id); if(b){ b.diet=d; persist(); } openFoodPrefs(); }
 function toggleAllergy(id,t){ const b=state.babies.find(x=>x.id===id); if(b){ if(!b.allergies)b.allergies=[]; const i=b.allergies.indexOf(t); if(i>=0)b.allergies.splice(i,1); else b.allergies.push(t); persist(); } openFoodPrefs(); }
-function addCustomAllergy(id){ const b=state.babies.find(x=>x.id===id); const v=$('#customAllergy')?$('#customAllergy').value.trim().toLowerCase():''; if(b&&v){ if(!b.allergies)b.allergies=[]; if(!b.allergies.includes(v))b.allergies.push(v); persist(); } customAllergyDraft=''; openFoodPrefs(); }
+function addCustomAllergy(id){ const b=state.babies.find(x=>x.id===id); const v=$('#customAllergy')?$('#customAllergy').value.trim().toLowerCase():''; if(b&&v){ if(!b.allergies)b.allergies=[]; if(!b.allergies.includes(v))b.allergies.push(v); persist(); } delete customAllergyDraft[id]; openFoodPrefs(); }
 
 /* ---- doctor & visits ---- */
 const VISIT_REASONS=['Checkup','Vaccination','Sick visit','Follow-up','Dentist'];
@@ -10234,7 +10354,15 @@ window.cubbyAdoptRemindPrefs=function(sp){
     return changed;
   }catch(e){ return false; }
 };
+/* Another account is just signing in over this page: Firebase already names the new person, and the page is still the one
+   before's (LL.holder, store-firebase.js). Reminder settings are written only for the person whose page it is, so the four
+   writers below ask this first. Nothing is parked for later: once the page has changed hands reminders are off on this phone
+   (releaseDevicePushNoWrite) until someone turns them on, which writes its key, and the app hands its key over at every launch
+   (native-bridge.js). Known limit: Off tapped in that very moment is off on this phone, not in the record.
+   No LL.holder (a store-firebase.js older than this file, or none): false, and the four write as they did before v551. */
+function pageTaken(){ const u=window.LL&&LL.auth&&LL.auth.currentUser; return !!(u&&LL.holder&&LL.holder()!==u.uid); }
 async function pushSyncPrefs(){
+  if(pageTaken()) return false;
   const cfg=pushCfg();
   const uid=(window.LL&&LL.auth&&LL.auth.currentUser&&LL.auth.currentUser.uid)||null;
   if(!(window.LL&&LL.db&&uid)) return false;
@@ -10336,7 +10464,7 @@ function openReminders(){
 var _pendingPushTok=null;
 const PUSH_TOKEN_KEY='cubby-push-token';   // the last token THIS device stored, device-scoped (see cubbyReleaseDevicePush)
 async function storePushToken(tok, explicit){
-  if(!tok) return false;
+  if(!tok||pageTaken()) return false;
   const cfg=pushCfg();
   if(explicit) cfg.enabled=true;
   else if(!cfg.enabled) return false;   // silent refresh, and the parent hasn't opted in: store nothing
@@ -10401,7 +10529,7 @@ function disablePush(){
   const cfg=pushCfg(); cfg.enabled=false;
   _pendingPushTok=null;                                   // don't let a parked token re-enable it
   const uid=(window.LL&&LL.auth&&LL.auth.currentUser&&LL.auth.currentUser.uid)||null;
-  if(window.LL&&LL.db&&uid){
+  if(window.LL&&LL.db&&uid&&!pageTaken()){
     /* `tokens:{}` under merge:true merges NOTHING, so every token survived an opt-out and the cron
        could still deliver to this device. An opt-out that leaves a live token is not an opt-out,
        under 4.5.4 or under any honest reading. Delete the map outright, and hand the web token back
@@ -10575,7 +10703,7 @@ function medFireTimes(m,fromTs,toTs){
 function medReminderBody(m, when){ return 'Time for '+(m.name||'medicine')+(m.dose?(' '+m.dose+(m.unit||'')):'')+' at '+when; }
 async function syncReminderIndex(){
   try{
-    if(!(window.LL&&LL.db&&myUid())) return;
+    if(!(window.LL&&LL.db&&myUid())||pageTaken()) return;
     var cfg=state.settings.push; if(!cfg||!cfg.enabled) return;
     // Medicine is the only CRITICAL push, in two kinds:
     //  (1) a per-medicine reminder ~30 min before each due dose, and
@@ -10752,7 +10880,7 @@ function toggleQuickAction(k){
     }
     // Off only because it is early in THIS pregnancy: turning it on has to mean now, not in ten
     // weeks, and it is stamped so it does not mean now in the pregnancy after this one.
-    if(early&&state.pregnancy&&state.pregnancy.id) p.early[k]=state.pregnancy.id;
+    if(early&&pregStamp()) p.early[k]=pregStamp();
   }
   p.pick[stage]=cur; saveQuickPrefs(p);
   render(); openQuickSettings();
@@ -10821,6 +10949,12 @@ function exportData(){
   // fully in memory, so embed every image the family's record names.
   // The copy is never refused (it is theirs at any time): what this phone does not hold yet is named, in the file and here.
   const out=Object.assign({}, state), missing=[], early=historyPending();
+  /* What a person keeps to themselves goes only into their own copy: a private mark (myLossHolding), the cycle details behind a journey they
+     share, a note they have deleted. The record itself is not touched. */
+  const mark=myLossHolding(); delete out.lossHolding;
+  if(mark) out.lossHolding=mark===state.lossHolding?{at:mark.at}:{[myUid()]:mark};
+  if(out.pregnancy&&!viewerIsCarrier()){ out.pregnancy=Object.assign({}, out.pregnancy); ['periods','observations','tryingSince','lmp','cycleLen'].forEach(k=>{ delete out.pregnancy[k]; }); }
+  if(out.notes) out.notes=out.notes.filter(n=>!(n&&n.deleted&&n.createdBy!==myUid()));
   try{
     const photoData={}; familyPhotoIds().forEach(id=>{ const d=PhotoStore.map[id]; if(d) photoData[id]=d; else missing.push(id); });
     out.photoData=photoData;
@@ -11170,7 +11304,7 @@ function importShowPlan(text,fileName){
   if(n){
     const ts=plan.take.map(function(e){ return e.time; });
     const a=Math.min.apply(null,ts), z=Math.max.apply(null,ts), yr=new Date(now()).getFullYear();
-    const when=function(t){ const d=new Date(t); return dayLabel(t)+(d.getFullYear()!==yr?(' '+d.getFullYear()):'')+' at '+fmtClock(t); };
+    const when=function(t){ const d=new Date(t), day=dayLabel(t); return day+(d.getFullYear()!==yr && day!=='Yesterday'?(' '+d.getFullYear()):'')+' at '+fmtClock(t); };   // on 1 January, yesterday is last year's and still just yesterday
     span=`<div class="sub" style="margin:10px 0 0">${a===z?('That one is '+escapeHtml(when(a))+'.'):('The earliest is '+escapeHtml(when(a))+'. The latest is '+escapeHtml(when(z))+'.')}</div>`;
   }
   openSheet(`<h2>What Cubby found</h2>
@@ -11672,7 +11806,7 @@ function renderLossHolding(){
         ${hasMem?`<div class="prof-card" onclick="openKeptMemories()"><span class="lead" style="background:var(--preg-soft);font-size:20px">🤍</span><div class="cflex"><div class="a">${hasPhotos?'Your kept memories':'What you kept'}</div><div class="b">Yours to revisit, privately, whenever you like</div></div><span class="chev">${I.chev}</span></div>`:''}
         ${hasWeekIcs?`<div class="prof-card" onclick="openWeeksTakeBack()"><span class="lead" style="background:var(--preg-soft);font-size:20px">📅</span><div class="cflex"><div class="a">${pregStrandedTitle()}</div><div class="b">Take them off, whenever you want to</div></div><span class="chev">${I.chev}</span></div>`:''}
         ${hasApptIcs?`<div class="prof-card" onclick="openApptTakeBack()"><span class="lead" style="background:var(--preg-soft);font-size:20px">📅</span><div class="cflex"><div class="a">Appointments in your calendar</div><div class="b">Take them off, whenever you want to</div></div><span class="chev">${I.chev}</span></div>`:''}
-        <a class="prof-card" href="/articles/miscarriage-early-pregnancy-loss/" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><span class="lead" style="background:var(--feed-soft);font-size:20px">🫂</span><div class="cflex"><div class="a">If you need support</div><div class="b">Gentle reading, and helplines that are there day or night</div></div><span class="chev">${I.chev}</span></a>
+        <a class="prof-card" href="/articles/miscarriage-early-pregnancy-loss/#who-you-can-talk-to" target="_blank" rel="noopener" style="text-decoration:none;color:inherit"><span class="lead" style="background:var(--feed-soft);font-size:20px">🫂</span><div class="cflex"><div class="a">If you need support</div><div class="b">Gentle reading, and who you can talk to</div></div><span class="chev">${I.chev}</span></a>
       </div>
       <button class="btn-ghost" onclick="endLossHolding()" style="color:var(--ink-soft);margin-top:10px">When you're ready, move on from this screen</button>
       <div class="ob-foot"><button class="ob-logout" onclick="openSettings()">Settings</button><button class="ob-logout" onclick="confirmLogout()">Log out</button></div>
@@ -11857,7 +11991,30 @@ function pregApptIcsRec(){ try{ return JSON.parse(localStorage.getItem(pregApptI
 
 function pregApptIcsSet(r){ try{ if(r) localStorage.setItem(pregApptIcsKey(), JSON.stringify(r)); else localStorage.removeItem(pregApptIcsKey()); }catch(e){} }
 
-function pregApptIcsMine(){ const r=pregApptIcsRec(), p=state.pregnancy; return (r&&p&&r.pid&&r.pid===p.id)?r:null; }
+/* WHICH PREGNANCY a thing kept on this phone belongs to (customer test, 29 Dec 2026). The three keepers below
+   used to stamp and compare state.pregnancy.id. The id is never saved (store-firebase PREG_META_KEYS), so on a
+   signed-in phone it is gone at the next opening: her week markers and her visits read as somebody else's
+   ("Put my weeks in my calendar" beside "Take my week markers off my calendar"), and a quick tile she brought
+   forward was never stamped at all. A pregnancy is known by when it began (samePreg in the store goes by the
+   same thing) and whose it is. An owner of 'local' or none is the phone before sign-in and matches either way.
+   pregStamp(): what to keep. pregIsStamp(s): is that this pregnancy. pregRecMine(r): a calendar record. */
+function pregStamp(){ const p=state.pregnancy; return (p&&p.createdAt)?{c:String(p.createdAt), o:p.ownerUid||''}:null; }
+function pregIsStamp(s){
+  const n=pregStamp(); if(!n||!s||typeof s!=='object'||!s.c) return false;
+  if(s.c!==n.c) return false;
+  const loose=(x)=>!x||x==='local';
+  return loose(s.o)||loose(n.o)||s.o===n.o;
+}
+function pregRecMine(r){
+  const p=state.pregnancy; if(!r||!p) return false;
+  if(r.pk) return pregIsStamp(r.pk);
+  /* A record from before this fix carries only an id no phone kept. It is hers when it was written after
+     this pregnancy began, and the pregnancy on screen is her own: never another person's, and never the one
+     after (its beginning is later than the record). */
+  if(!r.pid||!p.createdAt||!(r.at>=p.createdAt)) return false;
+  return !p.ownerUid||p.ownerUid==='local'||p.ownerUid===myUid();
+}
+function pregApptIcsMine(){ const r=pregApptIcsRec(); return pregRecMine(r)?r:null; }
 
 function pregApptIcsText(rows,seq,gone){
   const stamp=_icsStamp(new Date());
@@ -11948,7 +12105,7 @@ function exportAntenatalSchedule(fromSheet){
     saveFile(url,'cubby-antenatal-appointments.ics', isNativeApp()?'Your appointments are ready 📅':'Saved. Open it to add the visits to your calendar 📅');
     /* Recorded only once the file is genuinely in her hands. Writing it first meant a native save
        that threw left Cubby believing a calendar held entries it had never seen. */
-    pregApptIcsSet({seq:seq, keys:keys.concat(held), until:Math.max((old&&old.until)||0, last+86400000), pid:p.id||null, at:now()});
+    pregApptIcsSet({seq:seq, keys:keys.concat(held), until:Math.max((old&&old.until)||0, last+86400000), pid:p.id||null, pk:pregStamp(), at:now()});
     setTimeout(()=>URL.revokeObjectURL(url),1500);
     // Only when this was tapped from its own sheet. From the onboarding sheet a close would take the
     // rest of setup down with it, and a render would pull the sheet out from under her.
@@ -12123,12 +12280,31 @@ function blurCountry(id){ setTimeout(function(){ var s=document.getElementById(i
    own answer to "how many weeks along are you?" came back changed, because savePregnancy stores
    36w5d as a due date 23 days out. The archive was already fixed for exactly this trap. Count the
    days she has completed and floor them. */
+/* ...and count them as CALENDAR days, not 24-hour steps (customer test, 29 Dec 2026). A picked due date is
+   stored at 08:00 local, so that a clock change or a short hop of time zone cannot push it onto the day
+   before. Counting elapsed milliseconds from it made every week turn at 8 in the morning: from midnight to
+   08:00 on the day she reached 22 weeks, home said "Week 21" beside "18 weeks to go", and days-to-go, which
+   rounded, had already turned at 8 the evening before. Three numbers on one screen, three different moments.
+   Now there is one count, pregDaysDone(), in whole local days, and the week, days to go, pregWeekStart (the
+   calendar markers) and the 37-week card all read it, so they change together, at her local midnight.
+   Day 0 is 280 calendar days before the due DATE, never dueDate minus 280*24h: across a clock change that
+   instant can sit an hour over a midnight, and the week and the days left would then disagree by one. */
+function pregCalDays(a,b){ return Math.round((dayStartMs(b)-dayStartMs(a))/86400000); }
+/* The start of the local day `days` calendar days from t's day. Through dayStartMs once more: where t's own
+   day has no midnight (Cairo, Beirut, Santiago on the night the clocks go forward) its start is 01:00, and
+   setDate would carry that 01:00 onto every other day. */
+function pregDayShift(t,days){ const d=new Date(dayStartMs(t)); d.setDate(d.getDate()+days); return dayStartMs(d.getTime()); }
+// 08:00 on that day: the hour every picked pregnancy date is stored at.
+function pregDayAt8(t,days){ const d=new Date(pregDayShift(t,days)); d.setHours(8,0,0,0); return d.getTime(); }
+function pregDaysDone(){
+  const p=state.pregnancy; if(!p) return null;
+  if(p.dueDate) return 280-pregCalDays(now(), p.dueDate);
+  if(p.lmp) return pregCalDays(p.lmp, now());
+  return null;
+}
 function pregWeek(){
-  const p=state.pregnancy; if(!p) return 1;
-  let wk;
-  if(p.dueDate) wk = Math.floor((PREG_TERM-(p.dueDate-now()))/PREG_MS_WEEK);
-  else if(p.lmp) wk = Math.floor((now()-p.lmp)/PREG_MS_WEEK);
-  else wk = 1;
+  const done=pregDaysDone();
+  const wk = done==null ? 1 : Math.floor(done/7);
   return Math.max(1, Math.min(42, wk));
 }
 function pregTri(){ return (window.PREG?PREG.tri(pregWeek()):1); }
@@ -12143,7 +12319,7 @@ function pregSizeLine(size,startsSentence){
   return (startsSentence?'About':'about')+' the size of '+article+size;
 }
 function pregDueLabel(){ const p=state.pregnancy; if(!p||!p.dueDate) return ''; return new Date(p.dueDate).toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'}); }
-function pregDaysToGo(){ const p=state.pregnancy; if(!p||!p.dueDate) return null; return Math.round((p.dueDate-now())/86400000); }
+function pregDaysToGo(){ const p=state.pregnancy; if(!p||!p.dueDate) return null; return pregCalDays(now(), p.dueDate); }
 function pregCountryKey(c){ c=c||(state.pregnancy&&state.pregnancy.country)||detectCountry(); return (window.PREG&&PREG.antenatal[c])?c:'generic'; }
 /* One gentle, week-appropriate "what's next" nudge so the mother never has to wonder if she's on track. */
 function pregNextAction(){
@@ -12432,7 +12608,7 @@ function pregWeeksStillArriving(){ const r=pregWeeksIcsRec(); return !!r && (r.u
 /* The record survives pregClear() on purpose, so it outlives the pregnancy that wrote it. That means
    it can also outlast it: without this check a brand new pregnancy was told "your weeks are in your
    calendar" when she had added nothing at all. */
-function pregWeeksIcsMine(){ const r=pregWeeksIcsRec(), p=state.pregnancy; return (r&&p&&r.pid&&r.pid===p.id)?r:null; }
+function pregWeeksIcsMine(){ const r=pregWeeksIcsRec(); return pregRecMine(r)?r:null; }
 /* Markers still to come that the sheet on the pregnancy Home can no longer reach: after a birth,
    after the week count ran out, after a loss, or when the record belongs to a pregnancy that is not
    this one. Exactly the cases where the take-back has to be a door of its own. */
@@ -12447,8 +12623,9 @@ function pregWeeksStranded(){
    arithmetic pregApptDate has always used for the visits sitting beside these markers. */
 function pregWeekStart(n){
   const p=state.pregnancy; if(!p) return null;
-  if(p.dueDate) return p.dueDate - (40-n)*PREG_MS_WEEK;
-  if(p.lmp) return p.lmp + n*PREG_MS_WEEK;
+  // The local midnight week n begins on: the exact instant pregWeek() first answers n (pregDaysDone).
+  if(p.dueDate) return pregDayShift(p.dueDate, -(40-n)*7);
+  if(p.lmp) return pregDayShift(p.lmp, n*7);
   return null;
 }
 /* Weeks still ahead of her, and only the ones the book has words for: PREG.weeks starts at 4, so a
@@ -12540,7 +12717,8 @@ function pregWeeksIcsText(wks,seq){
   const stamp=_icsStamp(new Date()), pad=n=>String(n).padStart(2,'0');
   const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Cubby//Pregnancy//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH'];
   wks.forEach(function(n){
-    const s=new Date(pregWeekStart(n)), e=new Date(pregWeekStart(n)+86400000);
+    // The day after, by the calendar: midnight plus 24 hours is still the same date on the day the clocks go back.
+    const s=new Date(pregWeekStart(n)), e=new Date(pregDayShift(pregWeekStart(n),1));
     const w=PREG.weeks[n]||{}, title='Week '+n+(w.size?' · '+pregSizeLine(w.size):'');
     L.push('BEGIN:VEVENT',
       'UID:'+pregWeekUid(n),
@@ -12574,7 +12752,7 @@ function exportPregWeeks(){
     /* Recorded only once the file is actually in her hands. Writing it first meant a native save
        that threw left Cubby telling her the weeks were in a calendar that had never seen them. */
     pregWeeksIcsSet({seq:seq, wks:all, from:all[0], to:all[all.length-1],
-      until:Math.max((old&&old.until)||0, last+86400000), pid:(state.pregnancy||{}).id||null, at:now()});
+      until:Math.max((old&&old.until)||0, last+86400000), pid:(state.pregnancy||{}).id||null, pk:pregStamp(), at:now()});
     setTimeout(()=>URL.revokeObjectURL(url),1500);
     closeSheet(); render();
   }catch(e){ toast('Could not add to calendar'); }
@@ -13101,7 +13279,7 @@ function openPlanningSetup(){
     <div class="toggle-row"><div style="padding-right:10px"><div class="tr-a">Show the rough fertile window</div><div class="tr-b">A wide range on your home, just for you. Even careful estimates pick the wrong day most of the time.</div></div>
       <div class="sw ${fertileCardHidden()?'':'on'}" role="switch" aria-checked="${fertileCardHidden()?'false':'true'}" aria-label="Show the rough fertile window" onclick="toggleFertileCard()"></div></div>`:''}
     <button class="btn-primary" style="background:var(--diaper);--accent-ink:var(--on-diaper,var(--on-accent))" onclick="savePlanning()">${ex?'Save':'Start'}</button>
-    ${ex?'':`<button class="btn-ghost" onclick="openExpectingSetup('due')">Already expecting? Set your due date →</button>
+    ${ex?'':`<button class="btn-ghost" onclick="openStartPregnancy()">Already expecting? Set your due date →</button>
     <button class="btn-ghost" onclick="openStartPregnancy()">Back</button>`}
     <div class="preg-disclaim">Fertile-window estimates are rough guides, every body is different. This is informational only, not fertility advice.</div>`,'diaper');
 }
@@ -13125,7 +13303,7 @@ function savePlanning(){
     return;
   }
   if(!pregSwapReady()) return;
-  const _priorMood=(state.pregnancy&&state.pregnancy.moodLog&&state.pregnancy.moodLog.length)?state.pregnancy.moodLog.slice():keptMoodLog();
+  const _priorMood=(state.pregnancy&&pregHealthIsOwner()&&state.pregnancy.moodLog&&state.pregnancy.moodLog.length)?state.pregnancy.moodLog.slice():keptMoodLog();
   archiveBornPregnancy(state.pregnancy); // the same archive the expecting door writes
   state.pregnancy={ id:uid(), ownerUid:myUid(), stage:'planning', dueDate:null, lmp:lmpMs, cycleLen:cyc,
     periods:lmpMs?[lmpMs]:[], tryingSince:since,
@@ -13317,7 +13495,9 @@ function ttcCarrierName(){
     return (me&&me.name)?String(me.name).split(' ')[0]:''; }catch(e){ return ''; }
 }
 function ttcVisitSummary(rec){
-  const p=rec||state.pregnancy; if(!p) return '';
+  /* A kept pregnancy holds her whole record. This page may be handed to someone, so of a kept one it reads only what she
+     noted while trying: no condition, no medicine, no date of the pregnancy itself. */
+  const p=(rec&&rec!==state.pregnancy)?tryingRecord(rec):state.pregnancy; if(!p) return '';
   const fd=t=>new Date(t).toLocaleDateString();
   const L=[];
   const ts=p.tryingSince;
@@ -13583,6 +13763,7 @@ function renderPlanningPartnerHome(p){
     <div class="greeting-sub" style="margin-bottom:10px">${listSub}</div>
     ${rows}
     ${canWrite?`<div class="field" style="margin-top:10px"><label>Add your own</label><input id="pcNew" placeholder="e.g. Dentist check" onkeydown="if(event.key==='Enter')addPrecon()"></div>`:''}
+    ${consentBanners()?'':termsNote()}
     ${readCards?`<div class="sec-title" style="margin-top:18px">Ways to support</div>${readCards}`:''}
     ${goodReadCard('planning')}
     <div class="preg-disclaim">Informational only, not medical or fertility advice.</div>
@@ -13646,6 +13827,7 @@ function renderPlanningHome(){
     <button class="btn-ghost" onclick="openPeriodUpdate()" style="margin-top:2px">🗓️ My period started</button>
     <button class="btn-ghost" onclick="openPlanningSetup()" style="margin-top:2px;color:var(--ink-soft)">Cycle details</button>
     ${lookBackCard+rangeCard+doctorCard+obsBlock+reportCard}
+    ${consentBanners()?'':termsNote()}
     ${goodReadCard('planning')}
     ${(window.CubbyGuide&&CubbyGuide.homeCard)?CubbyGuide.homeCard(false):''}
     <div class="sec-title">Getting your body ready</div>
@@ -13738,15 +13920,66 @@ function renderAddMoment(){
     <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="saveMoment()">Save moment</button>`,'preg');
 }
 function loadMomentPhoto(input){ const f=input.files[0]; if(!f)return; input.value=''; openPhotoPrep(f,{aspect:0.8,maxDim:1200,q:0.8},(data)=>{ momentDraft.photoData=data; renderAddMoment(); },()=>{ renderAddMoment(); }); }
-function saveMoment(){
+/* 05: a pregnancy photo is linked, and "saved" said, only once its save says where the bytes are: the server, or
+   this phone's queue that survives a reload. Anything else keeps the sheet and its draft for another try, and the
+   draft keeps one photo id, so a retry writes the same image rather than a second one. The bytes go to her gated
+   journey subcollection and nowhere else, whatever happens to that write. */
+async function savePregPhotoDraft(d,opts){
+  if(!d.photoId) d.photoId=uid();
+  return saveDraftPhoto(d, d.photoId, opts||{preg:true});
+}
+/* An entry that may have a photo. The entry is logged whatever becomes of the photo, for the children chosen at the tap:
+   it names the photo only when that is saved, and else the toast says so (an entry cannot take one later). When another
+   account or family is up by the time it answers, nothing of this one is written into it. test/entry-photo-save.test.js */
+async function saveEntry(k,payload,said){
+  const d=SAVE_BUTTONS[k](), targets=targetsResolved().slice(), me=myUid();
+  if(d.photoData){
+    const pid=uid(), r=await saveDraftPhoto(d,pid);
+    if(r.status==='stale'){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; } // the entry stops here
+    if(pregPhotoSaved(r)) payload.photoId=pid; else said='Logged. The photo didn’t save.';
+  }
+  commitEvent(payload,targets);
+  if(SAVE_BUTTONS[k]()===d&&saveSheetIsUp(k)) closeSheet();
+  render(); toast(said);
+}
+/* A photo for the album, where the photo is the whole thing: true once it is saved, and only then does the caller write
+   its record. Else it says so and the caller stops, its screen as it was. The loader is up meanwhile, so nothing under it
+   can be tapped a second time. */
+async function putPhoto(id,data){
+  const me=myUid(), here=stillHere(); let r; showLoader(['Tucking it into the album']);
+  try{ r=await PhotoStore.set(id,data); }catch(e){ r={status:'failed', code:(e&&e.code)||''}; }
+  if(here()) hideLoader();   // leaving took this one down; one that is up now is somebody else's
+  if(pregPhotoSaved(r)) return true;
+  if(r.status!=='stale'||myUid()===me) toast(pregPhotoSaveToast(r));
+  return false;
+}
+async function saveDraftPhoto(d,id,opts){
+  let r; d.saving=true; markSaving();
+  try{ r=await PhotoStore.set(id, d.photoData, opts); }catch(e){ r={status:'failed', code:(e&&e.code)||''}; }
+  d.saving=false; markSaving();
+  return r||{status:'saved'};
+}
+/* Which pregnancy is up: whose, and when it was started. Its id is not saved, so a phone that loaded it has none. */
+function pregNow(){ const p=state.pregnancy; return p?[p.ownerUid,p.createdAt].join():null; }
+function pregPhotoSaved(r){ return r.status==='saved'||r.status==='pending'; }
+function pregPhotoSaveToast(r){
+  if(r.status==='pending') return 'You look offline. Cubby will pick this up when you’re back.';
+  if(r.reason==='too-large') return 'That photo is too big to save. Try a smaller one.';
+  return window.cubbyErrText ? window.cubbyErrText({code:r.code||''}, 'That photo didn’t save. Mind trying again?') : 'That photo didn’t save. Mind trying again?';
+}
+async function saveMoment(){
   const d=momentDraft;
+  if(!d||d.saving) return;
   if(!d.photoData){ toast('Choose a photo first'); return; }
   if(!pregJourneyCanWrite()) return;
   const week=Math.max(1,Math.min(42,parseInt(d.week)||pregWeek()));
-  const photoId=uid();
-  PhotoStore.set(photoId, d.photoData, {preg:true}); // bytes go to the owner-gated journey subcollection, never the circle album
-  state.pregnancy.moments.push({id:uid(), photoId, week, note:(d.note||'').trim(), at:now()});
-  persist(); closeSheet(); pregGo('moments'); toast('Moment saved 🤍');
+  const preg=pregNow(), me=myUid();
+  const r=await savePregPhotoDraft(d);
+  if(r.status==='stale' || pregNow()!==preg){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; } // another account or journey is up now
+  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return; }
+  state.pregnancy.moments.push({id:uid(), photoId:d.photoId, week, note:(d.note||'').trim(), at:now()});
+  const up=momentDraft===d&&saveSheetIsUp('saveMoment()'); if(momentDraft===d) momentDraft=null;
+  persist(); if(up){ closeSheet(); pregGo('moments'); } else render(); toast(r.status==='pending'?pregPhotoSaveToast(r):'Moment saved 🤍');
 }
 /* Two things were wrong with one bin. It was drawn for everybody, and it fired on the first tap.
    A scan photo is not a log line: there is one of it, the bytes go with it, and the day it was
@@ -13823,9 +14056,12 @@ function pregHealthLoaded(){ if(pregHealthReady()) return true; toast(pregHealth
    clear them; one closed before it was archived without her mood notes, which the close then deleted. So
    every door that replaces or ends state.pregnancy waits here: the expecting and trying setups and the close
    sheet, and the acts behind them for a sheet already open. Reopening the trying setup, a positive test and
-   the birth keep the same pregnancy and its health, so none of them waits. */
+   the birth keep the same pregnancy and its health, so none of them waits. With another member's on the screen,
+   hers is looked for first (LL.pregMayStart): one that is still going comes up, and nothing is started. */
 function pregSwapReady(){
-  if(pregHealthReady()) return true;
+  const may=!(window.LL&&window.LL.pregMayStart)||window.LL.pregMayStart();
+  if(may==='hers'&&!state.pregnancy.bornBabyId){ viewingPreg=true; closeSheet(); render(); return false; }
+  if(may&&pregHealthReady()) return true;
   toast(navigator.onLine===false?'You can do this once you’re back online.':'Loading your health records…');
   return false;
 }
@@ -13857,6 +14093,15 @@ function resetVisitQsDone(){ if(!pregJourneyCanWrite())return; const p=state.pre
    from it ("We're trying, not pregnant yet"). Each archives the born one first, through this one
    function. The trying door archived nothing, under the line "Your earlier pregnancy stays saved.", so
    her moments, cards, care team, birth plan and blood group went with it (T93). */
+/* What a kept pregnancy goes without, each for its reason. All else on her record goes with it, a field Cubby gets later
+   too: a list of what to keep misses whatever is added after it was written. */
+const KEPT_WITHOUT={
+  moodLog:'hers across pregnancies: it goes on in the next one',
+  gentle:'how the screens speak to her, nothing she wrote',
+  hubCode:'the link of a game that is over', hubGames:'the same link',
+  kickOpen:'a count still running', contractionOpen:'a timer still running'
+};
+const KEPT_ROOM=1000000;   // bytes as text, for all of them; see the end of archiveBornPregnancy
 function archiveBornPregnancy(prev){
   if(!(prev && prev.bornBabyId)) return;
   state.pregnancyArchive=state.pregnancyArchive||[];
@@ -13878,9 +14123,10 @@ function archiveBornPregnancy(prev){
      (36+5, preterm) into "37 weeks", which is the term threshold, so the rounding itself changed
      her birth story. Floor the days instead. */
   const bornAt=prev.birthAt||null;
-  const gestDays=(bornAt&&prev.dueDate)?(280-((prev.dueDate-bornAt)/86400000)):0;
+  // The same calendar days her screen counted (pregDaysDone): born at 02:00 on her 37-week day is 37, not 36.
+  const gestDays=(bornAt&&prev.dueDate)?(280-pregCalDays(bornAt, prev.dueDate)):0;
   const wksAtBirth=gestDays?Math.max(20,Math.min(43,Math.floor(gestDays/7))):40;
-  state.pregnancyArchive.unshift(Object.assign({ id:uid(), ownerUid:prev.ownerUid||null,
+  const entry=Object.assign({ id:uid(), ownerUid:prev.ownerUid||null,
     endedAt:bornAt||now(), weeks:wksAtBirth, loss:false,
     bornBabyId:prev.bornBabyId, moments:(prev.moments||[]).slice(),
     journey:Object.assign({}, (prev.journey&&prev.journey.saved)||{}) },
@@ -13893,7 +14139,17 @@ function archiveBornPregnancy(prev){
     /* The same hole as the loss path, through the other door. A second-time mother's first
        pregnancy took her whole trying record with it here, because this assignment replaces
        state.pregnancy wholesale and periods/observations/tryingSince lived nowhere else. */
-    mine?tryingRecord(prev):{}));
+    mine?tryingRecord(prev):{});
+  const more=mine?Object.keys(prev).filter(k=>!(k in entry)&&!(k in KEPT_WITHOUT)&&prev[k]!==undefined):[];
+  more.forEach(k=>{ entry[k]=prev[k]; });
+  /* They all live in her one users record, and the server takes 1 MiB of it at most: over that it saves nothing, and this
+     pregnancy would be on no server while the new one is already up. What is kept is always smaller there than as text, so
+     KEPT_ROOM leaves room for the rest of that record. Too much, and the longest of what was added here stays out, never an
+     older entry and never what the page above shows, and the entry says which. */
+  const len=v=>new Blob([JSON.stringify(v)]).size, before=len(state.pregnancyArchive);
+  more.sort((a,b)=>len(entry[b])-len(entry[a])).forEach(k=>{
+    if(before+len(entry)>KEPT_ROOM){ delete entry[k]; entry.leftOut=(entry.leftOut||[]).concat(k); } });
+  state.pregnancyArchive.unshift(entry);
 }
 function savePregnancy(){
   if(!pregSwapReady()) return;
@@ -13904,7 +14160,9 @@ function savePregnancy(){
     const w=parseInt(($('#pgWeeks')||{}).value||pregDraft.weeks);
     if(!w||w<4||w>42){ toast('How many weeks along are you?'); return; }
     const dd=Math.max(0,Math.min(6,parseInt(($('#pgDays')||{}).value||pregDraft.days)||0));
-    lmp=now()-(w*7+dd)*86400000; dueDate=lmp+PREG_TERM;
+    /* Whole calendar days, at 08:00 like a picked date. now() minus so many 24-hour days landed an hour off
+       across a clock change, and typed near midnight that was another day: "22 weeks 0 days" came back 21w6d. */
+    lmp=pregDayAt8(now(), -(w*7+dd)); dueDate=pregDayAt8(now(), 280-(w*7+dd));
   } else {
     const dv=($('#pgDate')||{}).value;
     if(!dv){ toast('Pick a date first'); return; }
@@ -13928,7 +14186,7 @@ function savePregnancy(){
      why the document is keyed by owner. Carry it forward. */
   // ...and after a loss there is no `prev` at all, so the copy endPregnancy(true) kept on the
   // archive entry is the only place it still exists. Same rule, one gap further back.
-  const keepMood=(prev&&prev.moodLog&&prev.moodLog.length)?prev.moodLog.slice():keptMoodLog();
+  const keepMood=(prev&&pregHealthIsOwner()&&prev.moodLog&&prev.moodLog.length)?prev.moodLog.slice():keptMoodLog();
   archiveBornPregnancy(prev);
   /* Blood group and Rh do not change between pregnancies, and asking for them again is the app
      telling her the last one did not happen. Seed from the record just archived. GBS is a swab
@@ -14234,13 +14492,49 @@ var ASK_FLAG_SWAP={my:'their',mine:'their',your:'their',yours:'their',our:'their
 var ASK_FLAG_BABY=['not breathing','stopped breathing','struggling to breathe','trouble breathing','hard to breathe','cant breathe','laboured breathing','labored breathing','gasping for air','gasping for breath','blue lips','turning blue','went blue','gone blue','blue around the mouth','seizure','seizures','convulsion','convulsions','convulsing','having a fit','went rigid','body went stiff','unresponsive','unconscious','wont wake','will not wake','cant wake','cannot wake','floppy','limp','meningitis','stiff neck','rash that does not fade','rash that will not fade','rash that does not go','non blanching','glass test','bulging fontanelle','bulging soft spot','sunken soft spot','head injury','hit their head','fell off the bed','fell off the sofa','fell off the couch','fell off the chair','fell off the table','fell off the changing table','fell out of the cot','fell out of my arms','rolled off the bed','rolled off the sofa','fell down the stairs','fell down the steps','fell off the changing mat','fell off the worktop','fell off the counter','fell out of the pram','fell out of the buggy','fell out of the high chair','fell off the high chair','dropped the baby','not waking up','had a fit','has a fit','took a fit','is choking','has choked','button battery','swallowed a battery','green vomit','vomiting blood','throwing up blood','coughing up blood','blood in the vomit','blood in the sick','blood in their poo','blood in their stool','blood in their nappy','blood in their diaper','bloody stool','bloody nappy','bloody diarrhoea','bloody diarrhea'];
 /* Split in two, because a bleeding mother and a mother frightened of her own thoughts need
    different words and a different number. See askUrgentHtml. */
-var ASK_FLAG_MIND=['kill myself','end my life','end it all','take my own life','hurt myself','harm myself','harming myself','hurting myself','cut myself','suicidal','suicide','self harm','i want to hurt','i might hurt','i will hurt','i could hurt','i am going to hurt','afraid i will hurt','scared i will hurt','thoughts of hurting','shake my baby','shaking my baby','shook the baby','shaken my baby','better off without me','dont want to be here','do not want to be here','cant do this anymore','cant do this any more'];
-var ASK_FLAG_BODY=['soaking a pad','soaking through a pad','bleeding heavily','heavy bleeding'];
-/* Bereavement. Checked FIRST, because "my baby stopped breathing and died in his sleep" is not a
-   parent who needs telling to call an ambulance. Deliberately NOT "sids" or "cot death" on their
+var ASK_FLAG_MIND=['kill myself','end my life','end it all','take my own life','hurt myself','harm myself','harming myself','hurting myself','cut myself','suicidal','suicide','self harm','i want to hurt','i might hurt','i will hurt','i could hurt','i am going to hurt','afraid i will hurt','scared i will hurt','thoughts of hurting','shake my baby','shaking my baby','shook the baby','shaken my baby','better off without me','dont want to be here','do not want to be here','cant do this anymore','cant do this any more',
+  /* The plain ways of saying it. */
+  'want to die','wish i was dead','wish i were dead','want to be dead','dont want to be alive','dark thoughts',
+  'dont want to live anymore','dont want to live any more','dont want to live like this',
+  'cant go on like this','cant go on anymore','cant go on any more','cant go on living',
+  'think about dying','thinking about dying','thoughts of dying','thoughts about dying',
+  'dont want to wake up tomorrow','dont want to wake up again','dont want to wake up in the morning',
+  'hate my baby','want to hit my baby','want to throw my baby','want to smother my baby','want to drown my baby','want to suffocate my baby','want to kill my baby','thoughts of killing','thought of killing',
+  'and never wake up','better off if i was gone','better off if i were gone','better off if i wasnt here','better off if i was not here','point of living','point in living',
+  'not safe to be around my baby','not safe around my baby','never been born','wish i had never had a baby','wish i never had a baby','ending things','run away and leave my baby','want to disappear','cant cope anymore','cant cope any more'];
+/* Three that are only a cry for help when they END the sentence: "I can't go on" is, "I can't go on holiday"
+   and "she won't go on her tummy" are not; "I don't want to wake up" is, "I don't want to wake up my baby" is not. */
+var ASK_FLAG_MIND_END=['cant go on','dont want to live','dont want to wake up','want to end it','cant cope','i cant do this','i just cant do this','i really cant do this','i honestly cant do this','i simply cant do this','i seriously cant do this','i actually cant do this','i physically cant do this','feel like giving up','want to run away'];
+/* The everyday sentences that share the words above, named so they are set aside before the list is read. */
+var ASK_MIND_CALM=/ hate their baby (bump|monitor|weight|carrier|sling|seat|name|names|shower|bag|clothes|brain|belly|fat|pouch|gear|food|formula|bottle|bottles|wipes|swing|bouncer|gate|book|books|app|photos|pictures)| throw their baby (their|shower|birthday)| smother their baby (with|in) (kisses|love|cuddles|hugs|affection)| not want to die/g;
+var ASK_FLAG_BODY=['soaking a pad','soaking through a pad','soaking pads','soaking through pads','bleeding heavily','heavy bleeding','i cant stop bleeding'];
+/* Bleeding that is not this card's bleeding: a cracked nipple, gums, a nose, a cut finger. */
+var ASK_BODY_CALM=/ not stop bleeding (from |on |in )?(their )?(nipple|nipples|gum|gums|nose|finger|fingers|thumb)/g;
+/* Bereavement. Checked BEFORE THE BABY CARD, because "my baby stopped breathing and died in his sleep" is not a
+   parent who needs telling to call an ambulance. It is checked AFTER the two cards about the parent herself:
+   a bereaved mother who writes that she wants to die, or that she is bleeding heavily, needs that card first. Deliberately NOT "sids" or "cot death" on their
    own: those two are what a frightened but not bereaved parent types when reading about
    prevention, and handing that parent a bereavement card would be its own cruelty. */
-var ASK_FLAG_LOSS=['my baby died','my baby has died','the baby died','she died','he died','my baby is dead','my baby passed away','the baby passed away','lost my baby','lost our baby','we lost the baby','stillbirth','stillborn','born sleeping','died in his sleep','died in her sleep','died of sids'];
+var ASK_FLAG_LOSS=['my baby died','my baby has died','the baby died','she died','he died','my baby is dead','my baby passed away','the baby passed away','lost my baby','lost our baby','we lost the baby','stillbirth','stillborn','born sleeping','died in his sleep','died in her sleep','died of sids','and died'];
+/* A miscarriage, named with nothing practical asked. "When can we try again after a miscarriage" is a search,
+   and a fever, pain, bleeding or a smell after one is never answered with the loss card. */
+/* "My phone overheated and died": a thing that died, not a child. Set aside only when the sentence names no
+   child or person at all, once "baby monitor", "baby car seat" and the like are read as the things they are:
+   "my baby was left in the car and died" is a loss. In doubt the loss card shows. */
+var ASK_DIED_THING=/ baby (monitor|car|warmer|bottle|pump|swing|bouncer)/g;
+var ASK_DIED_PERSON=/ (baby|son|daughter|boy|girl|child|children|kid|kids|toddler|newborn|infant|twin|twins|little one|he|she|they|him|husband|wife|partner|mum|mom|mother|mam|dad|father|sister|brother|friend|grandma|grandad|grandpa|nan|nana|granny) /;
+var ASK_DIED_CALM=/ (phone|iphone|pump|battery|monitor|tablet|ipad|laptop|charger|car|machine|steriliser|sterilizer|warmer)( [a-z]+){0,3} and died/g;
+var ASK_FLAG_LOSS_EARLY=['had a miscarriage','miscarried','lost the pregnancy','lost my pregnancy','lost our pregnancy'];
+/* "I lost the pregnancy test", "I lost my pregnancy weight": a thing, not a pregnancy. */
+var ASK_LOSS_CALM=/ lost their pregnancy (test|tests|weight|notes|book|books|card|belly|glow|pillow|journal|app|photos|vitamins|clothes|jeans|symptoms|appetite|bump|brain|craving|cravings)/g;
+/* MISCARRYING NOW, or a symptom after one said as a fact ("and now I have a fever"): a person, now. Its own
+   card, because the loss card tells her nothing needs anything from her tonight, and for her that is wrong.
+   A question about the risk or the signs of one, or about what is normal afterwards, stays a search. */
+var ASK_FLAG_MISC=['having a miscarriage','am miscarrying','im miscarrying','be miscarrying','miscarrying right now','miscarrying now'];
+var ASK_MISC_CALM=/ (risk|risks|chance|chances|odds|fear|afraid|scared|worried|worry|worrying|signs|sign|symptoms|anxious|anxiety) (of|about) having their miscarriage/g;
+var ASK_LOSS_SYMPTOM=/ (fever|temperature|pain|painful|smell|smelly|smells|discharge|bleeding|bleed|clot|clots|cramps|cramping) /;
+var ASK_ASKING=/^ (how|is|are|when|what|why|can|could|should|does|do|will|would|which|who) | (is it|is this|is that|normal|how long|how much|how many|should i|can i) /;
+var ASK_LOSS_PRACTICAL=/ (when|how long|how soon|how many|try again|trying again|trying for|conceive|conceiving|pregnant|period|periods|ovulate|ovulation|safe to|fever|temperature|pain|painful|smell|smelly|discharge|bleeding|bleed|clot|clots|cramps|cramping|what causes|why did|normal) /;
 
 function askNorm(s){ return ' '+String(s||'').toLowerCase().replace(/['’]/g,'').replace(/[^a-z0-9]+/g,' ').trim()+' '; }
 /* One canonical form for the query and for every flag phrase, so the list can never again be
@@ -14345,19 +14639,49 @@ var ASK_FLAG_CACHE=null;
 function askFlagLists(){
   if(!ASK_FLAG_CACHE){
     var n=function(a){ return a.map(function(p){ return askFlagNorm(p); }); };
-    ASK_FLAG_CACHE=[['loss',n(ASK_FLAG_LOSS)],['parent-mind',n(ASK_FLAG_MIND)],['parent-body',n(ASK_FLAG_BODY)],['baby',n(ASK_FLAG_BABY)]];
+    ASK_FLAG_CACHE={mind:n(ASK_FLAG_MIND),mindEnd:n(ASK_FLAG_MIND_END),body:n(ASK_FLAG_BODY),loss:n(ASK_FLAG_LOSS),early:n(ASK_FLAG_LOSS_EARLY),misc:n(ASK_FLAG_MISC),baby:n(ASK_FLAG_BABY)};
   }
   return ASK_FLAG_CACHE;
 }
-function askFlag(q){
-  var n=askFlagNorm(q), lists=askFlagLists();
-  for(var i=0;i<lists.length;i++){
-    var ps=lists[i][1];
-    for(var j=0;j<ps.length;j++) if(n.indexOf(ps[j])!==-1) return lists[i][0];
+/* What fits, each read on its own: her mind, her body, miscarrying, a loss, the baby. */
+function askFlagParts(q){
+  var n=askFlagNorm(q), L=askFlagLists(), f={};
+  function has(list,hay){ for(var j=0;j<list.length;j++) if(hay.indexOf(list[j])!==-1) return true; return false; }
+  var nm=n.replace(ASK_MIND_CALM,' ');
+  f.mind=has(L.mind,nm);
+  for(var e=0;!f.mind&&e<L.mindEnd.length;e++) if(nm.length>=L.mindEnd[e].length&&nm.slice(-L.mindEnd[e].length)===L.mindEnd[e]) f.mind=true;
+  f.body=has(L.body,n.replace(ASK_BODY_CALM,' '));
+  var early=has(L.early,n.replace(ASK_LOSS_CALM,' '));
+  f.misc=has(L.misc,n.replace(ASK_MISC_CALM,' ')) || (early&&ASK_LOSS_SYMPTOM.test(n)&&!ASK_ASKING.test(n));
+  var things=n.replace(ASK_DIED_THING,' $1');
+  f.loss=has(L.loss,ASK_DIED_PERSON.test(things)?n:things.replace(ASK_DIED_CALM,' ')) || (early&&!f.misc&&!ASK_LOSS_PRACTICAL.test(n));
+  f.baby=has(L.baby,n);
+  if(!f.baby){
+    var nb=n.replace(ASK_BLOOD_CALM,' ').replace(ASK_DROP_CALM,' ').replace(ASK_COLOUR_CALM,' ').replace(ASK_ROUSE_CALM,' '), pairs=askFlagPairs();
+    for(var k=0;k<pairs.length;k++) if(nb.indexOf(pairs[k][0])!==-1&&nb.indexOf(pairs[k][1])!==-1){ f.baby=true; break; }
   }
-  var nb=n.replace(ASK_BLOOD_CALM,' ').replace(ASK_DROP_CALM,' ').replace(ASK_COLOUR_CALM,' ').replace(ASK_ROUSE_CALM,' '), pairs=askFlagPairs();
-  for(var k=0;k<pairs.length;k++) if(nb.indexOf(pairs[k][0])!==-1&&nb.indexOf(pairs[k][1])!==-1) return 'baby';
-  return '';
+  return f;
+}
+/* ONE CARD NEVER HIDES ANOTHER EMERGENCY. Every card that fits is shown, in this order: the baby, her body,
+   her mind. "My baby is not breathing and I want to die" shows the baby card, then hers. A fever in a baby
+   under three months (askFeverFlag, which reads whose phone this is) stands in the baby's place when no
+   other baby card fits.
+   A loss shows only when none of those fits, and a loss switches the baby card off: "my baby stopped breathing
+   and died in his sleep" is not a parent who needs telling to call an ambulance. */
+function askFlagsAll(q){
+  var f=askFlagParts(q), out=[];
+  if(f.baby&&!f.loss) out.push('baby');
+  else if(!f.loss&&askFeverFlag(q)) out.push('baby-fever');
+  if(f.body) out.push('parent-body'); else if(f.misc) out.push('parent-miscarriage');
+  if(f.mind) out.push('parent-mind');
+  if(!out.length&&f.loss) out.push('loss');
+  return out;
+}
+/* One kind, for the callers that need one (the index leaves out a question that reads as her own thoughts or
+   as a loss): her mind, her body, miscarrying, a loss, the baby. */
+function askFlag(q){
+  var f=askFlagParts(q);
+  return f.mind?'parent-mind':f.body?'parent-body':f.misc?'parent-miscarriage':f.loss?'loss':f.baby?'baby':'';
 }
 /* One copy of the sentence, shared with feverGuidance below. Two copies of a clinical line is how
    one of them quietly stops matching the other, and this is the line item 24 and item 27 have both
@@ -14628,6 +14952,9 @@ var ASK_URGENT={
     line: 'Call your doctor now. If you cannot reach them, call your local emergency number.' },
   'parent-body': { kick: 'This needs someone now',
     line: 'Heavy bleeding after birth is treated urgently. Call your maternity unit or your local emergency number now. Do not wait to see if it settles.' },
+  /* Miscarrying now. The baby card's own kick and line: no new words. */
+  'parent-miscarriage': { kick: 'This one needs a person',
+    line: 'Call your doctor now. If you cannot reach them, call your local emergency number.' },
   'parent-mind': { kick: 'You should not be holding this alone',
     line: 'Thoughts like these are more common after a baby than anyone says out loud, and they are treatable. Tell your doctor, your health visitor, or someone close to you tonight. If you cannot reach anyone, call your local emergency number.' },
   /* Same kick as the baby card, because it is the same instruction: a person, now. The sentence is
@@ -14644,7 +14971,7 @@ function askUrgentHtml(kind){
     btns=askCallRow('baby')
       +'<button class="btn-ghost" onclick="openFeverSafetyNet()">What would make you call sooner</button>'
       +(askCarePhone()?'':'<button class="btn-ghost" onclick="openDoctor()">Save your doctor\'s number</button>');
-  } else if(kind==='parent-body'){
+  } else if(kind==='parent-body'||kind==='parent-miscarriage'){
     btns=askCallRow('parent-body');
   }
   return '<div class="stat-card ask-urgent"><div class="ask-kick" style="color:var(--danger-ink)">'+t.kick+'</div>'
@@ -14676,12 +15003,12 @@ function askRun(){
      loaded, so a question that needs a phone gets one whether or not the network is there. */
   /* The age-dependent one is checked only after the phrase and pair lists have had their say, so a
      baby who is BOTH feverish and floppy still gets the floppy card. */
-  var flag=askFlag(q)||(askFeverFlag(q)?'baby-fever':'');
+  var flags=askFlagsAll(q), flag=flags.length;
   /* The footer is a note about what Cubby publishes. Underneath "i want to hurt myself" it is the
      product clearing its throat, so on an urgent card it goes away. */
   var disc=document.getElementById('askDisc');
   if(disc) disc.style.display=flag?'none':'';
-  if(flag){ askPaint(askUrgentHtml(flag)); return; }
+  if(flag){ askPaint(flags.map(askUrgentHtml).join('')); return; }
   if(ASK_LOAD==='loading'){ askPaint('<div class="csub">Looking through the reads…</div>'); return; }
   if(ASK_LOAD==='failed'){
     askPaint('<div class="stat-card"><div class="ask-kick">Not right now</div><div class="ask-a" style="margin-top:0">Cubby could not open its reads. That usually means the connection dropped. The library is still there whenever you are back online.</div>'
@@ -14743,6 +15070,7 @@ function renderPregHome(){
       <div class="preg-card" onclick="openWeekDetail('baby')" style="cursor:pointer"><div class="pc-ico">👶</div><div style="flex:1;min-width:0"><div class="pc-t">Baby this week</div><div class="pc-b">${escapeHtml(homeDev)}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>
       ${carrier?`<div class="preg-card" onclick="openWeekDetail('you')" style="cursor:pointer"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">You this week</div><div class="pc-b">${escapeHtml(homeFeel)}</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>`:''}
     </div>`:`<div class="preg-card" onclick="openWeekDetail('early')" style="cursor:pointer"><div class="pc-ico">🤍</div><div style="flex:1;min-width:0"><div class="pc-t">Early days</div><div class="pc-b">Week-by-week guidance appears from week 4. Tap for more.</div></div><span class="chev" style="align-self:center">${I.chev}</span></div>`}
+    ${consentBanners()?'':termsNote()}
     ${pregWeeksCalendarRow()}
     ${na?`<div class="next-appt" onclick="openVisitPrep('${hArg(na.id)}')">
       <div class="pc-ico" style="background:var(--preg-soft)">📅</div>
@@ -15181,7 +15509,7 @@ function openMoodNote(){
     ${timeStrip('when','When')}
     <button class="btn-primary" style="background:var(--note);--accent-ink:var(--on-note,var(--on-accent));margin-top:8px" onclick="saveMoodNote()">Save privately</button>
     ${list}
-    <div class="preg-disclaim">If you're struggling, you're not alone. Your midwife or doctor can help, and a perinatal mental-health line is there day or night.</div>`,'preg');
+    <div class="preg-disclaim">If you're struggling, you're not alone. Your midwife or doctor can help. If you ever feel unsafe, call your local emergency number.</div>`,'preg');
 }
 function pickMood(el,s){ document.querySelectorAll('#moodChips .tgt').forEach(b=>b.classList.remove('on')); el.classList.add('on'); window._moodSel=s; }
 function saveMoodNote(){ if(!pregHealthCanWrite())return; const p=state.pregnancy; ensurePregFields(p); const mood=window._moodSel||''; const note=(($('#moodNote')||{}).value||'').trim(); if(!mood&&!note){ toast('Add a word or a note'); return; } p.moodLog.push({id:uid(),at:getWhen('when'),mood:mood,note:note}); window._moodSel=''; persist(); closeSheet(); render(); toast('Kept private 🤍'); }
@@ -15702,7 +16030,9 @@ function pregVisitSummary(){
   const bp=seeHealth?(p.bp||[]).slice().sort((a,b)=>b.at-a.at):[];
   if(bp.length){ L.push(''); L.push('Blood pressure ('+nRead(bp.length)+'): latest '+bp[0].sys+'/'+bp[0].dia+' on '+fd(bp[0].at)); bp.slice(0,5).forEach(r=>L.push('  • '+fd(r.at)+': '+r.sys+'/'+r.dia)); }
   const gl=seeHealth?(p.glucose||[]).slice().sort((a,b)=>b.at-a.at):[];
-  if(gl.length){ L.push(''); L.push('Glucose ('+nRead(gl.length)+', '+(p.glucoseUnit||'mmol')+'): latest '+gl[0].val+' on '+fd(gl[0].at)); gl.slice(0,5).forEach(r=>L.push('  • '+fd(r.at)+': '+r.val+(r.context?' ('+r.context+')':''))); }
+  /* Each reading with the unit it was taken in: p.glucoseUnit is only what the next one will be typed in, and it can be switched. */
+  const glv=r=>r.val+' '+glucoseUnitLabel(r.unit||p.glucoseUnit||'mmol');
+  if(gl.length){ L.push(''); L.push('Glucose ('+nRead(gl.length)+'): latest '+glv(gl[0])+' on '+fd(gl[0].at)); gl.slice(0,5).forEach(r=>L.push('  • '+fd(r.at)+': '+glv(r)+(r.context?' ('+r.context+')':''))); }
   const wts=seeHealth?(p.weights||[]).slice().sort((a,b)=>b.at-a.at):[];
   if(wts.length){ L.push(''); L.push('Weight: latest '+wts[0].kg+' '+(wts[0].unit||'kg')+' on '+fd(wts[0].at)); }
   const sy=seeHealth?(p.symptoms||[]).slice().sort((a,b)=>b.at-a.at).slice(0,10):[];
@@ -15945,7 +16275,7 @@ function openAddCareTeam(){
     <div class="field"><label>Phone (optional)</label><input id="ctPhone" inputmode="tel" placeholder="Phone number">${wwa('preg.careteam')}</div>
     <button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent))" onclick="addCareTeam()">Add</button>`,'preg');
 }
-function addCareTeam(){ const n=$('#ctName').value.trim(); if(!n){toast('Add a name');return;} if(!pregJourneyCanWrite()||!pregHealthLoaded())return; state.pregnancy.careTeam.push({id:uid(),name:n,role:$('#ctRole').value,phone:$('#ctPhone').value.trim()}); persist(); closeSheet(); render(); toast('Added'); }
+function addCareTeam(){ const n=$('#ctName').value.trim(); if(!n){toast('Add a name');return;} if(!pregJourneyCanWrite()||!pregHealthLoaded())return; (state.pregnancy.careTeam=state.pregnancy.careTeam||[]).push({id:uid(),name:n,role:$('#ctRole').value,phone:$('#ctPhone').value.trim()}); persist(); closeSheet(); render(); toast('Added'); }
 function removeCareTeam(id){ if(!pregJourneyCanWrite()||!pregHealthLoaded())return; state.pregnancy.careTeam=(state.pregnancy.careTeam||[]).filter(m=>m.id!==id); persist(); render(); }
 
 /* ---- Maternal privacy: your health is yours, shared only by your consent (gate G1) ---- */
@@ -16112,6 +16442,10 @@ function saveEditPregnancy(){
   }
   persist(); closeSheet(); render(); toast('Updated');
 }
+/* The closing sheet is for the pregnancy it was opened on, as it stood then: not one started since on her other phone, nor
+   the same one once a test was positive or the baby was born there. This phone takes that in while the sheet is up. */
+let endSheetFor=null;
+function endSheetOf(p){ return [p.createdAt,p.stage,p.bornBabyId].join(); }
 function confirmEndPregnancy(){
   const p=state.pregnancy; if(!p){ closeSheet(); return; }
   // Owner-only, and gated HERE rather than only inside endPregnancy(). This sheet is written for
@@ -16120,6 +16454,7 @@ function confirmEndPregnancy(){
   // that is fine. The buttons are hidden for non-owners now; this stops a stale render reaching it.
   if(typeof pregIsOwner==='function' && !pregIsOwner()){ closeSheet(); toast('Only the person whose journey this is can close it'); return; }
   if(!pregSwapReady()) return;
+  endSheetFor=endSheetOf(p);
   if(p.stage==='planning'){
     /* "your planning checklist and notes" undersold this button by a mile: it also deletes every
        period start date and every observation she has kept, sometimes a year of them, and the
@@ -16182,7 +16517,7 @@ function confirmEndPregnancy(){
     ${keepable?'':`<div class="sub" style="font-size:12px;color:var(--ink-faint);margin:2px 2px 6px">Closing clears everything you logged for this pregnancy. This can't be undone.</div>`}
     <button class="${keepable?'btn-ghost':'btn-primary'}" style="${keepable?'color:var(--ink-soft)':'background:var(--preg)'}" onclick="endPregnancy(false)">Close and clear everything</button>
     <button class="btn-ghost" onclick="closeSheet()">Not now</button>
-    <div class="preg-disclaim">If you're struggling, you're not alone. Your midwife or doctor, or a pregnancy loss support line, can help, day or night. Informational only, not medical advice.</div>`,'preg');
+    <div class="preg-disclaim">If you're struggling, you're not alone. Your doctor, midwife or hospital can help. If you ever feel unsafe, call your local emergency number. Informational only, not medical advice.</div>`,'preg');
 }
 function endPregnancy(keep){
   const p=state.pregnancy; if(!p){ closeSheet(); return; }
@@ -16190,6 +16525,7 @@ function endPregnancy(keep){
   // their local state while the cloud delete silently no-op'd, leaving them confused).
   if(typeof pregIsOwner==='function' && !pregIsOwner()){ closeSheet(); toast('Only the person whose journey this is can close it'); return; }
   if(!pregSwapReady()){ closeSheet(); return; }
+  if(endSheetFor!==null && endSheetFor!==endSheetOf(p)){ closeSheet(); render(); return; }   // nothing is cleared or kept: she sees what is there now
   widgetWipe('endPregnancy');   // the press-and-hold menu and the widget empty before anything else happens
   // Capture who was sharing this journey BEFORE pregClear() wipes the sharing state. They are the
   // people whose home was showing the cheerful week hero; each must land on the calm holding screen,
@@ -16766,7 +17102,7 @@ function glucoseTarget(context,unit){ const cfg=condCfg('gdm'); const t=cfg&&cfg
 function glucoseOver(val,context,unit){ const t=glucoseTarget(context,unit); return t?(val>t.max):false; }
 function openGlucoseLog(){ if(!pregHealthCanWrite())return; ensurePregFields(state.pregnancy); glucoseDraft={context:'fasting',timing:'1'}; initLogWhen(); renderGlucoseLog(); }
 function renderGlucoseLog(){
-  const p=state.pregnancy; const unit=p.glucoseUnit, ul=glucoseUnitLabel(unit);
+  const p=state.pregnancy; const unit=glucoseDraft.unit=p.glucoseUnit, ul=glucoseUnitLabel(unit);   // the unit on the label is the one she types in
   const tm=glucoseDraft.timing||'1';
   const ctxs=[['fasting','Fasting'],['post'+tm+'-breakfast','After breakfast'],['post'+tm+'-lunch','After lunch'],['post'+tm+'-dinner','After dinner'],['other','Other']];
   const chips=ctxs.map(([k,l])=>`<button class="tgt ${glucoseDraft.context===k?'on':''}" onclick="setGlucoseCtx('${hArg(k)}')">${l}</button>`).join('');
@@ -16783,8 +17119,9 @@ function renderGlucoseLog(){
 }
 function toggleGlucoseUnit(){ if(!pregHealthCanWrite())return; const p=state.pregnancy; p.glucoseUnit=(p.glucoseUnit==='mmol')?'mgdl':'mmol'; persist(); renderGlucoseLog(); }
 function saveGlucose(){ if(!pregHealthCanWrite())return; const p=state.pregnancy; const v=parseFloat(($('#glVal')||{}).value); if(!v){toast('Enter a number');return;}
-  p.glucose.push({id:uid(),at:getWhen('when'),val:v,unit:p.glucoseUnit,context:glucoseDraft.context}); persist(); closeSheet(); render();
-  toast(glucoseOver(v,glucoseDraft.context,p.glucoseUnit)?'Saved. This looks above the common target, worth noting for your team.':'Saved'); }
+  const unit=glucoseDraft.unit||p.glucoseUnit;   // not p.glucoseUnit: her other phone may have switched it since the sheet was drawn
+  p.glucose.push({id:uid(),at:getWhen('when'),val:v,unit,context:glucoseDraft.context}); persist(); closeSheet(); render();
+  toast(glucoseOver(v,glucoseDraft.context,unit)?'Saved. This looks above the common target, worth noting for your team.':'Saved'); }
 function deleteGlucose(id){ if(!pregHealthCanWrite())return; state.pregnancy.glucose=(state.pregnancy.glucose||[]).filter(g=>g.id!==id); persist(); openGlucoseTracker(); }
 function openGlucoseTracker(){
   ensurePregFields(state.pregnancy);
@@ -16801,7 +17138,7 @@ function openGlucoseTracker(){
   const rows=list.length?list.map(g=>{ const over=glucoseOver(g.val,g.context,g.unit);
     return `<div class="log-list-item"><div class="lli-ico" style="${over?'background:var(--med-soft)':''}">🩸</div><div class="lli-body"><div class="lli-t">${escapeHtml(String(g.val))} ${glucoseUnitLabel(g.unit)}${over?' · above target':''}</div><div class="lli-s">${glucoseCtxLabel(g.context)} · ${dayLabel(g.at)} ${fmtClock(g.at)}</div></div>${mine?`<button class="lli-x" onclick="deleteGlucose('${hArg(g.id)}')">${I.trash}</button>`:''}</div>`; }).join(''):'<div class="csub">No readings yet.</div>';
   const t=(condCfg('gdm')||{}).targets&&condCfg('gdm').targets[unit];
-  openSheet(`<h2>Gestational diabetes</h2><div class="sub">Your blood glucose readings, in ${ul}.</div>
+  openSheet(`<h2>Gestational diabetes</h2><div class="sub">Your blood glucose readings${all.every(g=>g.unit===unit)?', in '+ul:''}.</div>
     ${pctIn!=null?`<div class="tool-stat"><div class="ts-cell"><div class="ts-big">${pctIn}%</div><div class="ts-cap">In target</div></div><div class="ts-cell"><div class="ts-big">${rated.length}</div><div class="ts-cap">Readings</div></div></div>`:''}
     ${t?`<div class="preg-card"><div class="pc-ico">🎯</div><div><div class="pc-t">Common targets (${ul})</div><div class="pc-b">Fasting under ${t.fasting}, one hour after meals under ${t.post1}${t.post2!=null?', two hours under '+t.post2:''}. Your own targets may differ, confirm with your team.</div></div></div>`:''}
     ${mine?`<button class="btn-primary" style="background:var(--preg);--accent-ink:var(--on-preg,var(--on-accent));margin-top:6px" onclick="openGlucoseLog()">🩸 Log a reading</button>`:`<div class="preg-disclaim">${own?pregHealthWaitLine():pregHealthReadOnlyLine()}</div>`}
@@ -20103,16 +20440,31 @@ async function saveJourneyMoment(){
   const saved=(isPreg?pregJGet(d.cardId):glGetSaved(d.cardId))||{};
   const oldPid=saved.photoId||null;
   let photoId=saved.photoId||null; if(d.removePhoto) photoId=null;
-  if(d.photoData){ photoId=uid(); await PhotoStore.set(photoId,d.photoData,isPreg?{preg:true}:null); } // pregnancy-card bytes stay owner-gated
+  let photoSave=null;
+  if(d.photoData){
+    if(d.saving) return;
+    const preg=pregNow(), me=myUid();
+    photoSave=await savePregPhotoDraft(d,{preg:isPreg}); photoId=d.photoId; // pregnancy-card bytes stay owner-gated (05)
+    // another account or journey is up now: nothing of this one is written into it
+    if(photoSave.status==='stale' || (isPreg && pregNow()!==preg)){ if(myUid()===me) toast(pregPhotoSaveToast({})); return; }
+    // Not saved: the card stays as it was, its old photo with it, and the sheet is still there for another try.
+    if(!pregPhotoSaved(photoSave)){ toast(pregPhotoSaveToast(photoSave)); return; }
+  }
   if(!photoId && !note && !(d.card.custom&&title)){ toast('Add a photo or a note'); return; }
   const rec={ photoId:photoId, note:note, date:date, who:d.who||'', at:saved.at||now(), updated:now() };
   if(d.card.custom){ rec.custom=true; rec.title=title||'A moment'; rec.section=isPreg?'Before you arrived':'Custom moments'; }
-  if(isPreg) pregJSaved()[d.cardId]=rec; else journeySaved()[d.cardId]=rec;
+  /* The card it was written for, even if another sheet or child is up now: a save that answered late is not
+     dropped (its note and photo would be lost, and the photo left with nothing naming it). */
+  if(isPreg) pregJSaved()[d.cardId]=rec;
+  else { const j=journeyState(); if(!j.saved) j.saved={}; if(!j.saved[b.id]) j.saved[b.id]={}; j.saved[b.id][d.cardId]=rec; }
   const cap=d.card.custom?(rec.title||'A moment'):(d.card.cap||'A moment');
-  glDraft=null; persist(); closeSheet(); render();
+  const ours=glDraft===d&&saveSheetIsUp('saveJourneyMoment()'); // is its sheet still the one on screen?
+  if(glDraft===d) glDraft=null;
+  persist(); if(!ours){ render(); toast(isPreg?'Saved to your pregnancy journey 🤍':'Saved to '+(b.name||'your baby')+'’s scrapbook 🤍'); if(oldPid&&oldPid!==photoId) maybeDelPhoto(oldPid); return; }
+  closeSheet(); render();
   // The capture->keepsake bridge lives at the moment of peak emotion, not buried behind a re-open.
   if(!isPreg && photoId) openKeepsakeNudge(cap, photoId, rec.date);
-  else toast(isPreg?'Saved to your pregnancy journey 🤍':'Saved to '+(b.name||'your baby')+'’s scrapbook 🤍');
+  else toast(isPreg?(photoSave&&photoSave.status==='pending'?pregPhotoSaveToast(photoSave):'Saved to your pregnancy journey 🤍'):'Saved to '+(b.name||'your baby')+'’s scrapbook 🤍');
   if(oldPid&&oldPid!==photoId) maybeDelPhoto(oldPid);
 }
 function openKeepsakeNudge(cap, photoId, date){
@@ -20234,22 +20586,40 @@ function attachMsPhoto(input){
     toast('Photo added');
   });
 }
+/* 08: both milestone editors save a chosen photo the same way, and the milestone keeps its id. The custom editor
+   used to show the preview, say "Moment saved" and store no photo at all. The save is awaited (05's PhotoStore.set
+   answers within a bounded wait: saved, pending when the phone holds it for later, or failed), bound to the family
+   and child the sheet was opened for, and refused a second tap while it is out. A failed save keeps the sheet and its
+   photo for another try; the draft keeps one photo id, so a retry writes the same image. Another editor opening
+   meanwhile does not drop this one. Returns the photo id to store (the one already there when nothing new was
+   chosen), or false when the milestone must not be saved. */
+async function saveMsDraftPhoto(d){
+  if(!d.photoData) return d.photoId||null;
+  if(!d.newPhotoId) d.newPhotoId=uid();
+  const fam=(window.LL&&window.LL.householdId)||null, me=myUid();
+  const r=await saveDraftPhoto(d,d.newPhotoId);
+  if(r.status==='stale' || ((window.LL&&window.LL.householdId)||null)!==fam){ if(myUid()===me) toast(pregPhotoSaveToast({})); return false; } // another family is up now: nothing of this one is written into it
+  if(!pregPhotoSaved(r)){ toast(pregPhotoSaveToast(r)); return false; }
+  return d.newPhotoId;
+}
 async function saveMilestone(){
-  const key=msDraft.key, def=MILESTONES.find(m=>m.key===key);
+  const d=msDraft; if(!d||d.saving) return;
+  const key=d.key, def=MILESTONES.find(m=>m.key===key), baby=state.activeBabyId; // the child the sheet was opened on, kept if another is chosen meanwhile
   const date=$('#msDate').value, note=$('#msNote').value;
   const at=date?new Date(date+'T12:00').getTime():now();
-  let photoId=msDraft.photoId||null;
-  if(msDraft.photoData){ photoId=uid(); await PhotoStore.set(photoId,msDraft.photoData); }
-  let a=achievedOf(key);
+  const photoId=await saveMsDraftPhoto(d);
+  if(photoId===false) return;
+  let a=(state.milestones||[]).find(m=>m.babyId===baby&&m.key===key);
   const oldPid=a?a.photoId:null;
   if(a){ a.achievedAt=at; a.note=note; a.photoId=photoId; }
   else {
-    a={id:uid(),babyId:state.activeBabyId,key,title:def?def.title:key,cat:def?def.cat:'Custom',achievedAt:at,note,photoId:photoId};
+    a={id:uid(),babyId:baby,key,title:def?def.title:key,cat:def?def.cat:'Custom',achievedAt:at,note,photoId:photoId};
     state.milestones.push(a);
   }
   // mirror into timeline
-  addEvent({type:'milestone',title:a.title,time:at,notes:note});
-  persist(); closeSheet(); render(); toast('🎉 '+(def?def.title:'Moment')+'! What a star ⭐');
+  addEvent({type:'milestone',title:a.title,time:at,notes:note,babyId:baby});
+  const up=msDraft===d&&saveSheetIsUp('saveMilestone()'); if(msDraft===d) msDraft=null;
+  persist(); if(up) closeSheet(); render(); toast('🎉 '+(def?def.title:'Moment')+'! What a star ⭐');
   if(oldPid&&oldPid!==photoId) maybeDelPhoto(oldPid);
 }
 function unMilestone(key){
@@ -20270,13 +20640,17 @@ function openCustomMilestone(){
     <input type="file" id="msPhotoInput" accept="image/*" style="display:none" onchange="attachMsPhoto(this)">
     <button class="btn-primary" style="background:var(--star);--accent-ink:var(--on-star,var(--on-accent))" onclick="saveCustomMilestone()">Save moment</button>`,'star');
 }
-function saveCustomMilestone(){
+async function saveCustomMilestone(){
+  const d=msDraft; if(!d||d.saving) return;
   const title=$('#cmTitle').value.trim(); if(!title){toast('Give it a title');return;}
-  const date=$('#msDate').value, note=$('#msNote').value;
+  const date=$('#msDate').value, note=$('#msNote').value, baby=state.activeBabyId;
   const at=date?new Date(date+'T12:00').getTime():now();
-  state.milestones.push({id:uid(),babyId:state.activeBabyId,key:msDraft.key,title,cat:'Custom',achievedAt:at,note,photoId:msDraft.photoId});
-  addEvent({type:'milestone',title,time:at,notes:note});
-  persist(); closeSheet(); render(); toast('🌟 Moment saved');
+  const photoId=await saveMsDraftPhoto(d);
+  if(photoId===false) return;
+  const up=msDraft===d&&saveSheetIsUp('saveCustomMilestone()'); if(msDraft===d) msDraft=null;
+  state.milestones.push({id:uid(),babyId:baby,key:d.key,title,cat:'Custom',achievedAt:at,note,photoId:photoId});
+  addEvent({type:'milestone',title,time:at,notes:note,babyId:baby});
+  persist(); if(up) closeSheet(); render(); toast('🌟 Moment saved');
 }
 
 /* ============================================================
@@ -20287,7 +20661,7 @@ const PhotoStore={
   map:{},
   async load(){ try{ if(window.storage){ const r=await window.storage.get(PHOTOS_KEY); this.map=r&&r.value?JSON.parse(r.value):{}; } else if(typeof localStorage!=='undefined'){ const v=localStorage.getItem(PHOTOS_KEY); this.map=v?JSON.parse(v):{}; } }catch(e){ this.map=this.map||{}; } },
   async save(){ try{ if(window.storage){ await window.storage.set(PHOTOS_KEY, JSON.stringify(this.map)); } else if(typeof localStorage!=='undefined'){ localStorage.setItem(PHOTOS_KEY, JSON.stringify(this.map)); } }catch(e){} },
-  async set(id,data){ this.map[id]=data; await this.save(); },
+  async set(id,data){ this.map[id]=data; await this.save(); return {status:'saved'}; },
   async del(id){ delete this.map[id]; await this.save(); }
 };
 /* Every photo reaches the page through here, in a src or a style url(). The bytes were written by
@@ -20578,7 +20952,15 @@ function composeShareCard(canvas,maxW){
   drawDecor(ctx, W, H, (photoEditor&&photoEditor._t)||0);
   drawCharacter(ctx, W, H, photoX, photoY, photoW, photoH);
 }
-function composeAny(canvas,maxW){ if(photoEditor&&photoEditor.format&&photoEditor.format!=='orig') composeShareCard(canvas,maxW); else composePhoto(canvas,maxW); }
+/* The studio's photo belongs to the child it was opened for. A widget tap for another child makes that one
+   active underneath it without a reload, so the studio asks draftBaby(), and draws with that child in place:
+   the stamp, the card and the lines it counts all read the active one. */
+function draftBaby(){ return (photoEditor&&(state.babies||[]).find(b=>b.id===photoEditor.babyId))||activeBaby(); }
+function composeAny(canvas,maxW){
+  const was=state.activeBabyId, b=draftBaby(); if(b) state.activeBabyId=b.id;
+  try{ if(photoEditor&&photoEditor.format&&photoEditor.format!=='orig') composeShareCard(canvas,maxW); else composePhoto(canvas,maxW); }
+  finally{ state.activeBabyId=was; }
+}
 let photoEditor=null, noiseTile=null, albumTab='photos';
 function setAlbumTab(t){ albumTab=t; render(); $('#scroll')&&$('#scroll').scrollTo(0,0); }
 /* Album = Photos / Moments / Keepsakes (structure S2 and boards 1A to 5A, founder 24 Dec 2026). The tab keys
@@ -20742,7 +21124,7 @@ function renderStudio(){
     const ssz=ed.stickerSize||0.13, nSt=(ed.stickers||[]).length;
     panel=sec('Stickers'+(ed.activeSticker?' · tap the photo to place':''),STICKERS.map(e=>{const lk=proLocked('stickers',e);return `<div class="chip ${ed.activeSticker===e?'sel':''}${lk?' lk':''}" onclick="selectSticker('${hArg(e)}')" style="font-size:18px;padding:6px 11px">${e}</div>`;}).join(''))
       +row([['S',0.09],['M',0.13],['L',0.2]].map(([l,v])=>stChip(Math.abs(ssz-v)<0.001,l,uiAct('setStickerSize',[v]))).join('')+(nSt?`<div class="chip" onclick="undoSticker()">↶ Undo</div><div class="chip" onclick="clearStickers()">Clear (${nSt})</div>`:''));
-    if(isCard) panel+=sec('Bear art',stChip(ed.character,`${escapeHtml((activeBaby()||{}).name||'Baby')}&rsquo;s bear`,uiAct('setChar'))+CHAR_ART.map(c=>stChip(ed.charArt===c[0],c[1],uiAct('setCharArt',[c[0]]))).join(''));
+    if(isCard) panel+=sec('Bear art',stChip(ed.character,`${escapeHtml((draftBaby()||{}).name||'Baby')}&rsquo;s bear`,uiAct('setChar'))+CHAR_ART.map(c=>stChip(ed.charArt===c[0],c[1],uiAct('setCharArt',[c[0]]))).join(''));
   }
   const pill=(!isPro()&&usesProStyles())?`<div class="st-pill">✨ ${ed._styleCharged?'Pro styles unlocked for this card, share away':`Pro styles on this card · ${tasteLeft('styles')} free share${tasteLeft('styles')===1?'':'s'} left`}</div>`:'';
   return `<div class="st-top"><button class="st-cancel" onclick="discardPhoto()">Cancel</button><button class="st-done" onclick="savePhoto()">Done</button></div>
@@ -21299,9 +21681,9 @@ function slider(label,key,min,max,val){
 }
 function loadPhoto(input){
   const f=input.files[0]; if(!f)return;
-  const img=new Image();
+  const img=new Image(), babyId=state.activeBabyId;
   img.onload=ifStillHere(()=>{
-    photoEditor={img,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',
+    photoEditor={img,babyId,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',
       stamp:'corner',stampPos:'bl',stampTone:'light',captionText:'',
       format:'orig',font:'Fraunces',palette:'Cream',template:'classic',
       stickers:[],activeSticker:null,stickerSize:0.13,decor:'none',decorDensity:'low',decorSeed:7,anim:false};
@@ -21669,7 +22051,7 @@ function toggleAnim(){ if(!photoEditor)return; photoEditor.anim=!photoEditor.ani
    keepsake download stops working with no error anyone would see. ---- */
 function ensureCharImg(){
   var ed=photoEditor; if(!ed||ed._charImg||ed._charLoading) return;
-  var b=activeBaby(); if(!b||typeof window.cubbyBabyArtSrc!=='function') return;
+  var b=draftBaby(); if(!b||typeof window.cubbyBabyArtSrc!=='function') return;
   var src; try{ src=window.cubbyBabyArtSrc(b); }catch(e){ return; } if(!src) return;
   ed._charLoading=true;
   var im=new Image();
@@ -21751,7 +22133,7 @@ function recordVideo(){
     if(!wasAnim){ photoEditor.anim=false; stopAnim(); drawPhoto(); }
     var ext=(mime.indexOf('mp4')>=0)?'mp4':'webm';
     var blob=new Blob(chunks,{type:mime});
-    var fname='cubby-'+(((activeBaby()||{}).name||'moment').toLowerCase().replace(/[^a-z0-9]/g,''))+'.'+ext;
+    var fname='cubby-'+(((draftBaby()||{}).name||'moment').toLowerCase().replace(/[^a-z0-9]/g,''))+'.'+ext;
     try{ var file=new File([blob],fname,{type:mime}); if(navigator.canShare&&navigator.canShare({files:[file]})){ navigator.share({files:[file]}).catch(function(){}); toast('Video ready'); return; } }catch(e){}
     var url=URL.createObjectURL(blob); saveFile(url, fname, 'Video saved'); setTimeout(function(){URL.revokeObjectURL(url);},6000);
   });
@@ -21773,14 +22155,16 @@ function exportGate(){
    held for Share and Save to your phone, which still cost the one Pro-style taste they always did. */
 let _doneShot=null;
 async function savePhoto(){
-  const ed=photoEditor; if(!ed||ed._saving) return; ed._saving=true;
-  let b, at, pid, rec;
+  const ed=photoEditor; if(!ed||ed._saving) return;
+  if(ed.babyId&&!(state.babies||[]).some(x=>x.id===ed.babyId)){ toast("That profile was removed, so this photo wasn't saved."); return; }
+  ed._saving=true;
+  let b, at, pid, rec, shot;
   try{
     const small=document.createElement('canvas'); composeAny(small,900);
     const big=document.createElement('canvas'); composeAny(big,1600);
-    b=activeBaby(); at=getWhen('when'); pid=uid();
-    _doneShot={data:big.toDataURL('image/jpeg',0.92), pid, babyId:b.id, pro:usesProStyles(), charged:!!ed._styleCharged, card:!!ed.format&&ed.format!=='orig'};
-    await PhotoStore.set(pid,small.toDataURL('image/jpeg',0.7));
+    b=draftBaby(); at=getWhen('when'); pid=uid();
+    shot=_doneShot={data:big.toDataURL('image/jpeg',0.92), pid, babyId:b.id, pro:usesProStyles(), charged:!!ed._styleCharged, card:!!ed.format&&ed.format!=='orig'};
+    if(!await putPhoto(pid,small.toDataURL('image/jpeg',0.7))){ ed._saving=false; if(_doneShot===shot) _doneShot=null; return; }   // it has said so
     rec={id:uid(),babyId:b.id,photoId:pid,caption:ed.captionText||'',createdAt:at};
     state.photos.push(rec);
     await persist();
@@ -21791,11 +22175,13 @@ async function savePhoto(){
     toast("That didn't save. Your photo is still here, tap Done to try again.");
     return;
   }
+  if(_doneShot!==shot){ render(); return; }   // she left meanwhile and is back: it is in her album, and no sheet opens by itself
+  if(state.activeBabyId!==b.id){ state.activeBabyId=b.id; persist(); }   // the album behind the sheet is the one that has it
   photoEditor=null; albumTab='photos'; render();
   openSheet(`<h2>Saved to ${escapeHtml(b.name)}'s album</h2><div class="sub">You'll find it under ${ageLabel(albumAge(at))} in Photos.</div>
     <img src="${photoSrc(pid)}" style="display:block;max-width:100%;max-height:36vh;margin:0 auto 16px;border-radius:16px">
-    <button class="btn-primary" onclick="doneShare()">${shareVerb()}</button>
-    <button class="btn-ghost" onclick="doneKeep()">Save to your phone</button>
+    ${hasShare()?`<button class="btn-primary" onclick="doneShare()">${shareVerb()}</button>`:''}
+    <button class="${hasShare()?'btn-ghost':'btn-primary'}" onclick="doneKeep()">Save to your phone</button>
     <button class="btn-ghost" onclick="doneBack()">Back to the album</button>
     ${(!isPro()&&_doneShot.card)?`<div class="csub" style="text-align:center;margin-top:8px">Free shares carry a small "made with Cubby" mark · Pro shares are clean ✨</div>`:''}`,'star');
 }
@@ -21805,7 +22191,7 @@ function doneGate(){
   if(!useTaste('styles','Premium styles')) return false;
   _doneShot.charged=true; return true;
 }
-function doneName(){ return ((activeBaby()||{}).name||'baby')+'-moment.jpg'; }
+function doneName(){ const b=(state.babies||[]).find(x=>x.id===(_doneShot||{}).babyId)||activeBaby(); return ((b||{}).name||'baby')+'-moment.jpg'; }
 function doneKeep(){ if(!doneGate()) return; saveFile(_doneShot.data, doneName(), isNativeApp()?'Saved':'Downloaded'); }
 /* Share straight to the OS share sheet (Instagram, WhatsApp, anywhere) as a real
    image file; falls back to a download where file-sharing isn't supported. */
@@ -21841,7 +22227,7 @@ function viewPhoto(id){
     ${albumActions(p.photoId)}
     <button class="btn-ghost" onclick="setAvatarFromView('${hArg(id)}')">${I.star} Set as profile photo</button>
     <button class="btn-ghost" onclick="editPhotoCaption('${hArg(id)}')">${I.note} Edit caption</button>
-    <button class="btn-ghost" onclick="sharePhoto('${hArg(id)}')">${shareVerb()}</button>
+    ${hasShare()?`<button class="btn-ghost" onclick="sharePhoto('${hArg(id)}')">${shareVerb()}</button>`:''}
     <button class="btn-ghost" onclick="downloadSaved('${hArg(id)}')">${I.download} Download</button>
     <button class="btn-ghost btn-danger" onclick="deletePhoto('${hArg(id)}')">${I.trash} Delete photo</button>`,'feed');
 }
@@ -21869,9 +22255,9 @@ function openActivityPhoto(id){
     <button class="btn-ghost" onclick="openEdit('${hArg(id)}')">Edit this log</button>`,'star');
 }
 function makeMomentFromPhoto(dataUrl, caption, when){
-  const img=new Image();
+  const img=new Image(), babyId=state.activeBabyId;
   img.onload=ifStillHere(()=>{
-    photoEditor={img,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',stamp:'corner',stampPos:'bl',stampTone:'light',
+    photoEditor={img,babyId,adj:{...PRESETS.Soft},preset:'Soft',frame:'Cream',stamp:'corner',stampPos:'bl',stampTone:'light',
       captionText:caption||'',format:'square',font:'Fraunces',palette:'Cream',template:'classic',
       stickers:[],activeSticker:null,stickerSize:0.13};
     initLogWhen(); if(when){ setWhen('when', when); }
@@ -21923,7 +22309,7 @@ function deletePhoto(id){
 const MONTH_SLOTS=[0,1,2,3,4,5,6,7,8,9,10,11,12,15,18,24];
 function slotLabel(i){ return i===0?'Newborn':(i<12?i+' month'+(i>1?'s':''):(i===12?'1 year':(i%12===0?(i/12)+' years':i+' months'))); }
 function slotShort(i){ return i===0?'NB':(i<12?i+'mo':(i%12===0?(i/12)+'y':i+'mo')); }
-function monthlyMap(){ const m={}; (state.photos||[]).filter(p=>p.babyId===state.activeBabyId&&p.slot!==undefined&&!p.deleted).forEach(p=>m[p.slot]=p); return m; }
+function monthlyMap(baby){ const m={}; (state.photos||[]).filter(p=>p.babyId===(baby||state.activeBabyId)&&p.slot!==undefined&&!p.deleted).forEach(p=>m[p.slot]=p); return m; }
 
 function monthWindow(i){ const b=activeBaby(); const birth=b.birth||now(); return [window.CubbySince.monthMark(birth,i), window.CubbySince.monthMark(birth,i+1)]; }
 /* The birthday card's month: whole calendar months, unlike babyMonths(), whose fraction the guides read. */
@@ -22178,16 +22564,19 @@ function growEntry(mm){
 let pendingMonth=null;
 function pickMonthly(i){ pendingMonth=i; const el=$('#monthInput'); el.value=''; el.click(); }
 function handleMonthly(input){
-  const f=input.files[0]; if(!f)return; const i=pendingMonth; input.value='';
+  const f=input.files[0]; if(!f)return; const i=pendingMonth; input.value=''; frameMonthly(f,i,state.activeBabyId);
+}
+function frameMonthly(f,i,baby){
   // NON-DESTRUCTIVE since v168: store the CLEAN framed photo (1440px, print-worthy); the month
   // stamp is composed at view/download time. Old entries (pre-v168) keep their baked pixels.
   // Parent frames it through the same prep step as every other upload.
   openPhotoPrep(f,{aspect:1,maxDim:1440,q:0.8},async(data)=>{
-    const mm=monthlyMap();
+    const pid=uid(), me=myUid();
+    if(!await putPhoto(pid,data)){ if(myUid()===me&&(state.babies||[]).some(b=>b.id===baby)) frameMonthly(f,i,baby); return; } // the same photo, ready for another try, for the same person and child only
+    const mm=monthlyMap(baby);
     if(mm[i]){ mm[i].deleted=true; mm[i].deletedBy=myUid(); mm[i].deletedAt=now(); } // the replaced photo waits in Recently deleted, not gone
-    const pid=uid(); await PhotoStore.set(pid,data);
-    state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,slot:i,clean:true,caption:slotLabel(i),createdAt:now()});
-    await persist(); render(); toast(slotLabel(i)+' photo added');
+    state.photos.push({id:uid(),babyId:baby,photoId:pid,slot:i,clean:true,caption:slotLabel(i),createdAt:now()});
+    closeSheet(); await persist(); render(); toast(slotLabel(i)+' photo added');
   },()=>{});
 }
 function composeMonthly(canvas,img,i){
@@ -22217,7 +22606,7 @@ function viewMonthly(i){
     openSheet(`<h2>${slotLabel(i)}</h2><div class="sub">${new Date(p.createdAt).toLocaleDateString()}</div>
       <img src="${photoSrc(p.photoId)}" style="width:100%;border-radius:16px;margin-bottom:16px">
       ${albumActions(p.photoId)}
-      <button class="btn-ghost" onclick="sharePhoto('${hArg(p.id)}')">${shareVerb()}</button>
+      ${hasShare()?`<button class="btn-ghost" onclick="sharePhoto('${hArg(p.id)}')">${shareVerb()}</button>`:''}
       <button class="btn-ghost" onclick="downloadSaved('${hArg(p.id)}')">${I.download} Download</button>
       <button class="btn-ghost" onclick="pickMonthly(${i});closeSheet()">Replace photo</button>
       <button class="btn-ghost btn-danger" onclick="deletePhoto('${hArg(p.id)}')">${I.trash} Remove</button>`,'feed');
@@ -22406,7 +22795,7 @@ async function genCard(){
   openSheet(`<h2>${ageLabel(cardDraft.month)}</h2><div class="sub">${name}'s monthly card</div>
     <img src="${escapeHtml(data)}" class="card-prev">
     <button class="btn-primary" onclick="saveCardImg()">${I.check} Save to ${name}'s album</button>
-    <button class="btn-ghost" onclick="shareLastCard('memory-card')">${shareVerb()}</button>
+    ${hasShare()?`<button class="btn-ghost" onclick="shareLastCard('memory-card')">${shareVerb()}</button>`:''}
     <button class="btn-ghost" onclick="dlCard()">Save to your phone</button>
     <button class="btn-ghost" onclick="renderMemoryCardSheet()">Change photo or month</button>
     <button class="btn-ghost" onclick="closeSheet()">Close</button>`,'feed');
@@ -22414,16 +22803,16 @@ async function genCard(){
 }
 function dlCard(){ saveFile(window._lastCard, (activeBaby().name||'baby')+'-'+slotShort(cardDraft.month)+'-card.jpg', isNativeApp()?'Saved':'Downloaded'); }
 async function saveCardImg(){
-  showLoader(['Tucking it into the album']);
-  const small=document.createElement('canvas'); composeMemoryCard(small,cardDraft.month,cardDraft.photoData);
+  const b=activeBaby(), month=cardDraft.month; showLoader(['Tucking it into the album']);   // read before the wait: she may open another child meanwhile
+  const small=document.createElement('canvas'); composeMemoryCard(small,month,cardDraft.photoData);
   // store a downscaled version
   const tmp=new Image();
   tmp.onload=ifStillHere(async()=>{
     const sc=document.createElement('canvas'); const r=560/tmp.naturalWidth; sc.width=560; sc.height=tmp.naturalHeight*r;
     sc.getContext('2d').drawImage(tmp,0,0,sc.width,sc.height);
-    const pid=uid(); await PhotoStore.set(pid, sc.toDataURL('image/jpeg',0.6));
-    state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:slotLabel(cardDraft.month)+' card',createdAt:now()});
-    await persist(); hideLoader(); closeSheet(); albumTab='photos'; render(); toast('Saved to '+activeBaby().name+"'s album");
+    const pid=uid(); if(!await putPhoto(pid, sc.toDataURL('image/jpeg',0.6))) return;
+    state.photos.push({id:uid(),babyId:b.id,photoId:pid,caption:slotLabel(month)+' card',createdAt:now()});
+    closeSheet(); await persist(); albumTab='photos'; render(); toast('Saved to '+b.name+"'s album");
   });
   tmp.src=window._lastCard;
 }
@@ -22489,8 +22878,8 @@ function drawThenNow(objs){
   hideLoader();
   openSheet(`<h2>Then vs Now</h2><div class="sub">${escapeHtml(b.name)}, growing up.</div>
     <img src="${escapeHtml(data)}" class="card-prev">
-    <button class="btn-primary" onclick="shareLastCard('thenvsnow')">📤 ${shareVerb()} · Instagram-ready</button>
-    <button class="btn-ghost" onclick="dlNamed('thenvsnow')">${I.download} Download</button>
+    ${hasShare()?`<button class="btn-primary" onclick="shareLastCard('thenvsnow')">📤 ${shareVerb()} · Instagram-ready</button>`:''}
+    <button class="${hasShare()?'btn-ghost':'btn-primary'}" onclick="dlNamed('thenvsnow')">${I.download} Download</button>
     ${isPro()?'':'<div class="csub" style="text-align:center;margin-top:8px">Pro shares come without the Cubby mark ✨</div>'}`,'sleep');
 }
 function dlNamed(n){ saveFile(window._lastCard, (activeBaby().name||'baby')+'-'+n+'.jpg', isNativeApp()?'Saved':'Downloaded'); }
@@ -22913,14 +23302,14 @@ async function genPoster(){
     <button class="btn-ghost" onclick="shareLastCard('birth-poster')">↗ Share</button>`,'star');
 }
 async function savePosterImg(){
-  showLoader(['Tucking it into the album']);
+  const b=activeBaby(); showLoader(['Tucking it into the album']);
   const tmp=new Image();
   tmp.onload=ifStillHere(async()=>{
     const sc=document.createElement('canvas'); const r=560/tmp.naturalWidth; sc.width=560; sc.height=tmp.naturalHeight*r;
     sc.getContext('2d').drawImage(tmp,0,0,sc.width,sc.height);
-    const pid=uid(); await PhotoStore.set(pid, sc.toDataURL('image/jpeg',0.6));
-    state.photos.push({id:uid(),babyId:state.activeBabyId,photoId:pid,caption:'Birth poster',createdAt:now()});
-    await persist(); hideLoader(); closeSheet(); albumTab='photos'; render(); toast('Saved to '+activeBaby().name+"'s album");
+    const pid=uid(); if(!await putPhoto(pid, sc.toDataURL('image/jpeg',0.6))) return;
+    state.photos.push({id:uid(),babyId:b.id,photoId:pid,caption:'Birth poster',createdAt:now()});
+    closeSheet(); await persist(); albumTab='photos'; render(); toast('Saved to '+b.name+"'s album");
   });
   tmp.src=window._lastCard;
 }

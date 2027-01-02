@@ -28,15 +28,22 @@ const REPLIES = [
 const frame = (o) => { const s = JSON.stringify(o); return s.length + '\n' + s; };
 const PAGE = `<!doctype html><meta charset="utf-8"><script>
 window.got = '';
-async function listen(kind) { const r = await fetch('/google.firestore.v1.Firestore/' + kind + '/channel?token=URLSECRET'); const rd = r.body.getReader(), d = new TextDecoder(); for (;;) { const x = await rd.read(); if (x.done) break; if (kind === 'Listen') window.got += d.decode(x.value, { stream: true }); } }
+window.pieces = 0; const me = Math.random().toString(36).slice(2);
+async function listen(kind) { const r = await fetch('/google.firestore.v1.Firestore/' + kind + '/channel?token=URLSECRET&me=' + me); const rd = r.body.getReader(), d = new TextDecoder(); for (;;) { const x = await rd.read(); if (x.done) break; if (kind === 'Listen') { window.got += d.decode(x.value, { stream: true }); window.pieces++; fetch('/took?me=' + me); } } }
 function deep(n, f) { return n ? deep(n - 1, f) : f(); }
 function theOldRope(f) { return deep(14, f); }
 window.ready = listen('Listen').then(() => listen('Write'));
 </script><script src="/more.js?key=URLSECRET"></script>`;
+const CUT = 97, JOINED = !!process.env.CRASH_JOINED;   // CRASH_JOINED=1 sends it all at once: the check for `pieces` must go red, and the copy about them is not caught
+const took = {};   // page -> called when it has taken a piece
 const server = http.createServer(async (rq, rs) => {
+  const me = (/[?&]me=(\w+)/.exec(rq.url) || [])[1];
+  if (/^\/took/.test(rq.url)) { rs.writeHead(204); rs.end(); if (took[me]) took[me](); return; }
   if (/Listen\/channel/.test(rq.url)) {
     const all = Buffer.from(REPLIES.map(frame).join('')); rs.writeHead(200, { 'content-type': 'text/plain', 'x-content-type-options': 'nosniff' });   // or Chrome joins the first 1024 bytes
-    for (let i = 0; i < all.length; i += 97) { rs.write(all.subarray(i, i + 97)); await sleep(12); }   // cuts lengths, names and the emoji alike
+    if (JOINED) return rs.end(all);
+    // Cuts lengths, names and the emoji alike. The next piece goes only once the page has taken the last one, or a slow machine joins them.
+    for (let i = 0; i < all.length; i += CUT) { const taken = new Promise((r) => { took[me] = r; }); rs.write(all.subarray(i, i + CUT)); await Promise.race([taken, sleep(5000)]); }
     return rs.end();
   }
   if (/Write\/channel/.test(rq.url)) { rs.writeHead(200); return rs.end(frame([[1, [{ streamId: 's', streamToken: 'TOKENSECRET' }]]]) + frame([[2, [{ streamToken: 'TOKENSECRET', writeResults: [{}, {}] }]]])); }
@@ -52,8 +59,8 @@ async function suite(browser, base, src) {
     await reportCrash(page, 'Mona', (l) => out.push(l)); await page.goto(base); await page.evaluate(() => window.ready);
     if (before) { await page.evaluate(before); await sleep(80); }
     await page.evaluate(act); await sleep(120);
-    const got = await page.evaluate(() => window.got); await ctx.close();
-    return { out, text: out.join('\n'), got };
+    const [got, pieces] = await page.evaluate(() => [window.got, window.pieces]); await ctx.close();
+    return { out, text: out.join('\n'), got, pieces };
   };
   const BOOM = 'FIRESTORE (10.12.2) INTERNAL ASSERTION FAILED: Unexpected state';
   const [thrown, twice, swallowed, refused, after] = await Promise.all([
@@ -74,6 +81,8 @@ async function suite(browser, base, src) {
   ok('promise', 'a promise nobody caught is reported too', refused.out.length === 1 && /plain refusal/.test(refused.text), refused.out);
   ok('turn', 'an ordinary error first does not use up the client\'s turn', after.out.length === 2 && /something small/.test(after.out[0]) && /INTERNAL ASSERTION/.test(after.out[1]), after.out);
   ok('whole', 'the page itself still gets every byte', [thrown, after].every((r) => r.got === REPLIES.map(frame).join('')), thrown.got.length);
+  const cuts = Math.ceil(Buffer.byteLength(REPLIES.map(frame).join('')) / CUT);
+  ok('pieces', 'and it came in the pieces it was cut into', [thrown, twice, swallowed, refused, after].every((r) => r.pieces === cuts), { cuts, got: [thrown, twice, swallowed, refused, after].map((r) => r.pieces) });
   return R;
 }
 const MUTANTS = [
@@ -92,7 +101,7 @@ const MUTANTS = [
   if (process.argv.includes('--self-test')) for (const m of MUTANTS) {
     const src = [m.edit, m.also].filter(Boolean).reduce((s, [a, b]) => (s !== null && s.split(a).length === 2 ? s.replace(a, () => b) : null), REAL);
     if (src === null) { bad++; console.log('  FAIL ' + m.id + ': its edit no longer applies'); continue; }
-    const R = await suite(browser, base, src), left = m.want.filter((id) => R[id].c);
+    const R = await suite(browser, base, src), left = m.want.filter((id) => R[id].c).concat(R.pieces.c ? [] : ['(not staged: the pieces were joined)']);
     if (left.length) { bad++; console.log('  FAIL ' + m.id + ' left green: ' + left.join(', ')); } else console.log('  ok   broken (' + m.id + ') turns red: ' + Object.keys(R).filter((id) => !R[id].c).join(', '));
   }
   const R = await suite(browser, base, REAL);

@@ -38,8 +38,8 @@ function lift(src, name) {
   }
   return null;
 }
-const NAMES = ['stableStringify', 'sharedSettings', 'appBlobFromState', 'stripMeta', 'authorToWrite', 'hhSig', 'holdPendingBlobEdits', 'pushNow',
-  'evCanon', 'noteEvWrite', 'settleEvWrite', 'outboxKey', 'buildOutbox', 'saveOutbox', 'dropOutbox', 'outboxPlaces', 'readOutbox', 'parseOutbox', 'scheduledPush', 'claimOutbox', 'claimAgain', 'takeUpOutbox', 'mergeBlobValue', 'mergeIdList', 'idListOf', 'plainObj', 'ser3', 'reapplyPendingBlobEdits',
+const NAMES = ['stableStringify', 'sharedSettings', 'appBlobFromState', 'stripMeta', 'authorToWrite', 'hhSig', 'holdPendingBlobEdits', 'pushNow', 'saveFailed',
+  'evCanon', 'noteEvWrite', 'settleEvWrite', 'outboxKey', 'buildOutbox', 'holder', 'saveOutbox', 'noteOwed', 'dropOutbox', 'outboxPlaces', 'parseOutbox', 'scheduledPush', 'claimOutbox', 'claimAgain', 'letGoPlace', 'takeOnce', 'lookAgain', 'watchOutbox', 'takeUpOutbox', 'mergeBlobValue', 'mergeIdList', 'idListOf', 'plainObj', 'ser3', 'reapplyPendingBlobEdits',
   'replayOutboxEvents', 'flushPendingPush', 'flushOnPageHide', 'timerMoves', 'timerPaths', 'timersLanded', 'plainCopy'];
 const parts = NAMES.map((n) => [n, lift(STORE, n)]);
 const missing = parts.filter((p) => !p[1]).map((p) => p[0]);
@@ -59,11 +59,11 @@ function phone(opts) {
     state: clone(opts.state || { events: [], meds: [], babies: [], settings: {} }),
     knownEvents: clone(opts.knownEvents || {}), serverAuthor: {}, unackedEv: {}, blobOut: 0, outboxSaved: false, replayEv: null, replayHold: null, replayLater: null,
     // This tab has the first place; asking the server is stubbed: `asked` counts, and answer() is its answer with nothing new in it.
-    blobHeld: 0, askTurn: 0, asking: false, askFails: 0, askTimer: null, leavingNow: false, outboxAt: '', letGoOutbox: null, asked: 0, askFamily() { ctx.asked++; }, deletingHere: () => false,
+    blobHeld: 0, askTurn: 0, asking: false, askFails: 0, askTimer: null, leavingNow: false, outboxAt: '', letGoOutbox: null, outboxFrom: 'me', placeGone: false, takenFrom: {}, lastLooks: {}, outboxWatch: {}, asked: 0, askFamily() { ctx.asked++; }, deletingHere: () => false,
     savePrefs() {}, pregArchiveLoaded: false, applyingRemote: false, syncUid: 'olive', eventsIn: true, booted: true, rerender() {},
     blobBase: opts.blobBase === undefined ? null : clone(opts.blobBase),
     pushTimer: null, pushWhenHydrated: false, hhHydrated: opts.hydrated !== false, lastHhSig: null, pregOwner: null,
-    auth: { currentUser: { uid: 'olive' } },
+    auth: { currentUser: { uid: 'olive' } }, signedInAs: opts.first ? '' : 'olive',
     window: { LL: { role: 'owner', members: { olive: 'owner' }, memberInfo: {}, serverTimestamp: () => 'TS' }, toast() {} },
     navigator: { onLine: true },
     // update(object) as before, or update(name or path, value, ...): a path is kept as its parts, so a dot in one of them cannot hide.
@@ -105,13 +105,18 @@ console.log('\n1. the wiring');
 {
   const p = phone();
   const ph = p.listeners.filter((l) => l.on === 'window' && l.t === 'pagehide');
-  let freed = 0; p.ctx.letGoOutbox = () => { freed++; }; p.ctx.pushTimer = 7; p.pagehide();
-  ok('pagehide sends the waiting push, and frees this tab\'s place for another', ph.length === 1 && p.ctx.pushTimer === null && freed === 1, { n: ph.length, timer: p.ctx.pushTimer, freed });
+  let freed = 0; const frees = (x) => { freed = 0; x.ctx.letGoOutbox = () => { freed++; }; }; frees(p); p.ctx.pushTimer = 7; p.pagehide();
+  ok('pagehide sends the waiting push, and keeps this tab\'s place while the page has yet to hear that it is hidden', ph.length === 1 && p.ctx.pushTimer === null && freed === 0, { n: ph.length, timer: p.ctx.pushTimer, freed });
+  const saves = []; const was = p.ctx.localStorage.setItem, gone = p.ctx.localStorage.removeItem; p.ctx.localStorage.setItem = (k, v) => { saves.push(freed); was(k, v); }; p.ctx.localStorage.removeItem = (k) => { saves.push(freed); gone(k); };
+  p.hide(); ok('then hidden: it saves once more, and only then is its place free', saves.length === 1 && saves[0] === 0 && freed === 1, { saves, freed });
+  p.ctx.saveOutbox(); p.hide(); ok('and after that it writes nothing there', saves.length === 1 && freed === 1, { saves, freed });
+  const h = phone(); frees(h); h.doc.visibilityState = 'hidden'; h.pagehide(); ok('a page that was hidden already hears only pagehide: its place is free at once', freed === 1, freed);
+  const a = phone(); frees(a); a.hide(); a.show(); a.hide(); ok('one that is only hidden keeps it', freed === 0, freed);
   ok('in the capture phase, so it runs before Firestore\'s own pagehide handler queues its shutdown', ph.length === 1 && ph[0].cap, ph.map((l) => l.cap));
   ok('visibilitychange is listened to as well', p.listeners.some((l) => l.on === 'document' && l.t === 'visibilitychange'));
   ok('and the page is wired at load: flushOnPageHide(window, document)', /\n\s*flushOnPageHide\(window, document\);/.test(STORE));
   const ss = lift(STORE, 'startSync') || '';
-  ok('the boot reads the outbox for this person and household', /readOutbox\(user\.uid, hid\)/.test(ss));
+  ok('the boot takes up the outbox for this person and household', /claimOutbox\(outboxKey\(user\.uid, hid\), function \(ob\) \{ outbox = ob; takeUpOutbox\(ob\);/.test(ss));
   ok('the first entries snapshot puts the entries back', /replayOutboxEvents\(/.test(ss));
   const hold = ss.indexOf('holdPendingBlobEdits()'), merged = ss.indexOf('replayHold', hold), apply = ss.indexOf('applyAppBlob(d.app)', hold);
   ok('the first household snapshot holds the blob edits BEFORE the server\'s copy is applied, like any pending edit', hold > 0 && merged > hold && merged < apply, { hold, merged, apply });
@@ -119,6 +124,15 @@ console.log('\n1. the wiring');
   ok('pushNow notes each entry write before issuing it and settles it when the server answers', /noteEvWrite\(id, knownEvents\[id\]\)[\s\S]*?settleEvWrite\(id, n, ser\)/.test(pn) && /noteEvWrite\(id, oldSer\)[\s\S]*?settleEvWrite\(id, n, undefined\)/.test(pn));
   /* T101: only the LEAVING account's outbox; on a switch currentUser is already the arriving one. */
   ok('sign-out clears it (teardown), the leaving account\'s only', /auth\.currentUser\.uid === leftUid\) dropOutbox\(leftUid, hhRef\.id, outboxAt\)/.test(lift(STORE, 'teardown') || ''));
+}
+
+{
+  const ev = { id: 'eA', type: 'diaper', kind: 'wet', time: 5000, authorId: 'olive' }, st = { events: [ev], meds: [], babies: [], settings: {} };
+  // The page has not been told of a sign-in yet, and there was nobody before her: whoever is signed in is whose page it is.
+  const p = phone({ state: st, first: true }); p.ctx.pushTimer = 7; p.pagehide();
+  ok('the first sign-in on a page: her entry goes out, and is kept under her own name', p.writes.some((w) => w.id === 'eA') && !!(p.outbox() || { events: {} }).events.eA, { writes: p.writes.length, keys: [...p.store.keys()] });
+  const q = phone({ state: st }); q.ctx.pushTimer = 7; q.ctx.auth.currentUser = { uid: 'bea' }; q.pagehide();
+  ok('another account over hers, the page not told yet: nothing goes out, and the entry is kept under her name only', !q.writes.length && q.ctx.pushTimer === 7 && !!(q.outbox() || { events: {} }).events.eA && [...q.store.keys()].every((k) => /olive/.test(k)), { writes: q.writes.length, keys: [...q.store.keys()] });
 }
 
 console.log('\n2. she logs an entry and adds a medicine, and the page is torn down before the push');
@@ -180,7 +194,7 @@ console.log('\n3. the next boot puts back only what has not moved');
   const edited = Object.assign({}, OLD, { amount: 90 });
   p = boot({ e0: S(edited) }, [edited]);
   ok('an entry another phone edited since is left as it is', p.ctx.replayOutboxEvents({ e0: obX.events.e0 }) === 0 && !p.ctx.state.events[0].deleted && p.ctx.state.events[0].amount === 90, p.ctx.state.events);
-  ok('a stored outbox of another shape is ignored', phone({ storage: [['cubby-outbox:olive:h1', '{"v":9}']] }).ctx.readOutbox('olive', 'h1') === null);
+  ok('a stored outbox of another shape is ignored', phone({ storage: [['cubby-outbox:olive:h1', '{"v":9}']] }).ctx.parseOutbox('cubby-outbox:olive:h1') === null);
   // Read at boot, then hidden again before its first snapshot came: what was read is not lost.
   p = phone({ knownEvents: {} });
   p.ctx.blobBase = base(p);
@@ -316,6 +330,12 @@ console.log('\n4d. the page comes back: from a freeze, and from the browser\'s o
   ok('and takes up what lies there, beside its own change', S(p.ctx.state.meds.map((m) => m.id).sort()) === '["mA","mC"]', p.ctx.state.meds.map((m) => m.id));
   ok('the other tab\'s place is left as it is', p.store.get('cubby-outbox:olive:h1') === '{"v":1,"events":{},"blob":{}}');
   const at2 = JSON.parse(p.store.get('cubby-outbox:olive:h1:2')); ok('its own now holds both', !!at2.blob.meds && at2.blob.meds.local.length === 2, at2.blob);
+  ok('and is kept under a new name: this is another stay in a place', !!at2.from && at2.from !== 'me', at2.from);
+  // It went, and lives on without being brought back; then a change.
+  const q = phone(); q.ctx.blobBase = base(q); q.ctx.letGoOutbox = () => {}; q.pagehide(); q.hide(); q.store.set('cubby-outbox:olive:h1', '{"v":1,"at":2,"events":{},"blob":{}}'); q.locks({ 'cubby-outbox:olive:h1': true });
+  q.ctx.state.meds.push(clone(MED)); q.ctx.scheduledPush(); await settle(); const own = q.store.get('cubby-outbox:olive:h1:2');
+  ok('a page that went and lives on: a change takes a place of its own, and is kept there', q.ctx.outboxAt === ':2' && !!own && JSON.parse(own).blob.meds.local[0].id === 'mA', { at: q.ctx.outboxAt, own });
+  ok('and what another tab keeps at the old one is left', q.store.get('cubby-outbox:olive:h1') === '{"v":1,"at":2,"events":{},"blob":{}}', q.store.get('cubby-outbox:olive:h1'));
 }
 
 console.log('\n5. nothing owed, nothing stored');

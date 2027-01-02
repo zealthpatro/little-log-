@@ -8,8 +8,8 @@
 # binary refused every family write, so the widget and the long-press stayed empty on every phone, and a phone that
 # had cached that web needed a second cold open even after the fix was live.
 #
-# Two steps, both must pass. 1: every file the app's service worker precaches is, byte for byte, the one at
-# origin/main (so "live" is a commit that can be served locally). 2: tools/ios_real_path_proof.sh drives this
+# Two steps, both must pass. 1: every file the app's service worker precaches is, byte for byte, the one origin/main
+# builds to (so "live" is a commit that can be served locally). 2: tools/ios_real_path_proof.sh drives this
 # checkout's native code against that web with the emulators: a signed-in family must reach the App Group.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -33,7 +33,9 @@ for u in $FILES; do
   p=${u#/}; p=${p%%\?*}; case "$p" in */) p="${p}index.html" ;; esac   # an asset may carry a ?v= cache key
   git -C "$ROOT" cat-file -e "$SHA:$p" 2>/dev/null || die "$u is precached but $REF has no $p"
   curl -fsSL --max-time 30 "$LIVE$u" -o "$TMP/live" || die "could not read $LIVE$u"
-  if ! git -C "$ROOT" show "$SHA:$p" | cmp -s - "$TMP/live"; then echo "  differs: $u"; stale=$((stale + 1)); fi
+  # what that commit SERVES, not what it holds: the deploy takes our comments out (tools/build_site.js)
+  node "$ROOT/tools/built_file.js" "$SHA" "$p" > "$TMP/want" || die "could not build $REF:$p"
+  if ! cmp -s "$TMP/want" "$TMP/live"; then echo "  differs: $u"; stale=$((stale + 1)); fi
   n=$((n + 1))
 done
 [ "$stale" = 0 ] || die "$stale of $n files live are not the ones at $REF: deploy the web first (or wait for the asset cache), then run again"

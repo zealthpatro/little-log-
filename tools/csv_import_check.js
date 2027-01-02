@@ -38,7 +38,9 @@ let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.log('  FAIL ' + n + (x !== undefined ? '\n         got: ' + JSON.stringify(x) : '')); } };
 
 // Midday, seconds zeroed, so every generated timestamp round-trips through the CSV exactly.
-const CLOCK = (() => { const d = new Date(); d.setHours(12, 0, 0, 0); return d.getTime(); })();
+// --on=YYYY-MM-DD runs it as if on that day: on 1 January yesterday is in another year (csv-import-jan1).
+const ON = (process.argv.find((a) => a.startsWith('--on=')) || '').slice(5);
+const CLOCK = (() => { const d = ON ? new Date(ON + 'T12:00:00') : new Date(); d.setHours(12, 0, 0, 0); return d.getTime(); })();
 const OFFSET = CLOCK - Date.now();
 const now = CLOCK;
 const YR = new Date(CLOCK).getFullYear() - 1;   // a year that is unambiguously in the past

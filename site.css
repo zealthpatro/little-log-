@@ -408,7 +408,7 @@ html:has(.homex) body{background:#FDFBF6;}
 /* Hero split: headline + product shot in the first fold (so it is not just text) */
 .homex .hx-hero-split{align-items:center;gap:40px}
 .homex .hx-hero-split .hx-copy h1{font-size:clamp(30px,4.4vw,47px);line-height:1.05;margin:0 0 18px;text-align:left;color:var(--h-ink)}
-.homex .hx-hero-split .hx-copy h1 em{font-style:italic;color:var(--h-accent)}
+.homex .hx-hero-split .hx-copy h1 em{font-style:italic;letter-spacing:-.045em;color:var(--h-accent)}
 .homex .hx-hero-split .hx-lede{text-align:left;margin:0 0 24px;max-width:none;font-family:var(--serif,Fraunces,serif)}
 .homex .hx-hero-split .hx-fineprint{text-align:left}
 /* The centring is scoped to the copy column, NOT to the whole split. It used to sit on

@@ -14,7 +14,7 @@ name: Gates
 # gates.js --no-browser --shard=i/3, 24 Dec 2026), and `gates` aggregates them as `emulator` does, below. As one job
 # it took 22-36 min while every other leg ended at about 18, so each merge waited on it. The whole tree tier, browser gates included, runs here
 # as 8 shards side by side (`tree`, gates.js --shard=i/8, about 17 min each by tools/gate-times.json), and the
-# emulator tier as 6 (`emulator-shard`). `tree-complete` and `emulator` aggregate them: each passes only if every
+# emulator tier as 8 (`emulator-shard`). `tree-complete` and `emulator` aggregate them: each passes only if every
 # leg passed, every shard left its results file, and the union of what the shards ran is exactly
 # `gates.js --list` with the same flags, each gate once (tools/shard.js --complete). A gate that falls out of
 # every shard turns them red, not green.
@@ -235,7 +235,8 @@ jobs:
   # --emulator-only gives each suite its own free ports (never the 8080 default) and uses test/node_modules' own
   # firebase-tools. The self-hosting suites drive the app in Chrome, named in CHROME_PATH.
   #
-  # In 6 shards, on 6 machines (one VM each, never suites side by side on one). 4 ran out of room on PR #92 (Dec
+  # In 8 shards, on 8 machines (one VM each, never suites side by side on one; 6 until 2 Jan 2027, when leg 4 of 6 took
+  # 58.8 of its 60 minutes on PR #166 and ran out on PR #167, with more suites coming). 4 ran out of room on PR #92 (Dec
   # 2026): its next-account-cache passes (four of 18-22 min each on CI) put emulator 1/4 and 4/4 past GitHub's 45
   # minutes (run 50185281613), and with the split balanced on CI's own times every leg still took 38.5-42.5 min
   # (run 50236588422). By tools/shard.js on #92's CI times (48 suites, 151 min serially) a shard plans 38.7 min in 4,
@@ -251,14 +252,14 @@ jobs:
   # usage-tracker-emu starts it from firebase-tools' cache, which `rules` used to fill first, and a shard need
   # not hold `rules`.
   emulator-shard:
-    name: emulator (${{ matrix.shard }}/6)
+    name: emulator (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       CHROME_PATH: /usr/bin/google-chrome
     steps:
@@ -289,8 +290,8 @@ jobs:
         run: test/node_modules/.bin/firebase setup:emulators:firestore
       - name: A Downloads folder, so the downloads guard is on
         run: mkdir -p ~/Downloads
-      - name: Firestore emulator tier, one shard of 6
-        run: node tools/gates.js --emulator-only --shard=${{ matrix.shard }}/6 --mutants --record-times=${{ runner.temp }}/results/shard-${{ matrix.shard }}-of-6.json
+      - name: Firestore emulator tier, one shard of 8
+        run: node tools/gates.js --emulator-only --shard=${{ matrix.shard }}/8 --mutants --record-times=${{ runner.temp }}/results/shard-${{ matrix.shard }}-of-8.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -299,7 +300,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The required `emulator` check: the aggregator of the 6 shards, built as tree-complete is (always(), the legs'
+  # The required `emulator` check: the aggregator of the 8 shards, built as tree-complete is (always(), the legs'
   # result, the same flags). Its job id IS the context branch protection requires (`emulator`), so it carries no
   # name: of its own; a name would report another context, and protection would wait for `emulator` forever.
   # It replaced the single serial `emulator` job (28 Nov 2026), which ran every suite again on one machine.
@@ -320,7 +321,7 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/results
       - name: Every emulator shard ran and passed, and each suite ran in exactly one
-        run: node tools/shard.js --complete=${{ runner.temp }}/results --of=6 --legs=${{ needs.emulator-shard.result }} -- --emulator-only --mutants
+        run: node tools/shard.js --complete=${{ runner.temp }}/results --of=8 --legs=${{ needs.emulator-shard.result }} -- --emulator-only --mutants
 
   # Production is a separate job on purpose, and it BLOCKS.
   #

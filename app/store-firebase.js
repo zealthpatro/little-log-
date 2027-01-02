@@ -94,6 +94,8 @@
   var outboxSaved = false;   // an outbox for this page is in localStorage now
   var leavingNow = false;    // the page is hidden or going away: its outbox holds the entries too, not only the areas
   var outboxAt = null, letGoOutbox = null; // this tab's own place for it: '' for the first open tab, ':2', ':3' for more; null: none yet
+  var outboxFrom = '', placeGone = false;  // a name for this stay in that place, new each time one is claimed; given away, though the page may live on
+  var takenFrom = {}, lastLooks = {};      // the stays whose copies this page took up: it holds a lock for each; and the copies it has yet to clear away
   var outboxWatch = {};      // the places of other tabs this one waits in line for
   /* An area of the family's record this phone changed goes out only after the server has been asked (askFamily, below). */
   var blobHeld = 0;          // since when a changed area waits for that answer; 0: none does
@@ -181,9 +183,9 @@
   var MAT_PRIVATE_KEYS = Object.keys(MAT_CATS).reduce(function (a, c) { return a.concat(MAT_CATS[c]); }, []);
   var matUnsub = [];      // mhealth doc listeners
   var matOwner = null;    // uid we are currently listening to
-  var matShared = {};     // category -> sharedWith[] (last seen, so a data write keeps consent)
+  var matShared = {};     // category -> sharedWith[] (last seen: what her sheet shows, and what a start here says)
   var matStarted = null;  // the pregnancy started here whose health lists are in matShared, empty until she says who
-  var knownMat = {};      // category -> sig of last-synced {data, sharedWith} (diffing)
+  var knownMat = {};      // category -> sig of the data last sent or taken in (diffing); none: no record is known on the server
   /* What this phone last sent, or last took in, for each category and for her journey: { p: the pregnancy it went
      into, sig }. The server's answer to a save of hers reads as a change (updatedAt gets its real time), and folding
      it put the first of two quick saves back over the second, which had not gone out yet and then never did. An
@@ -211,6 +213,8 @@
      (ensureMaternalListeners), and LL.matReady waits for both answers: pregAnsweredFor is the family whose
      server answered her own journey listen, even to say she has none. */
   var pregAnsweredFor = null;
+  // Her own journey's record as this phone last heard of it (`live`: heard from the server itself, by this page). See LL.pregMayStart.
+  var pregOwnSaid = { doc: null, live: false };
   /* Her health as the server showed it while this phone held no pregnancy, kept aside whole. It goes into her
      pregnancy only when that pregnancy then arrives from the server; one she starts here takes none of it
      (it is the last one's, or what a phone offline through a close wrote later). */
@@ -245,9 +249,43 @@
   var pregOthers = {}, pregFor = null; // pregFor: the family and person they were started for
   var pregOwner = null;   // uid whose journey we are currently listening to
   var pregBack = false;   // her own listener has had her journey from the server, not only her own write's echo
-  var pregShared = [];    // sharedWith[] for the journey (last seen, so a data write keeps consent)
+  var pregEnded = null;   // the moment hers was started that the server has said is gone, in this family: see her own listener
+  var pregShared = [];    // sharedWith[] for the journey (the same)
   var pregSharedFor = null; // the pregnancy on the screen that list came with: another one starts shared with nobody
-  var knownPregJourney = null; // sig of last-synced {data, sharedWith} (diffing)
+  var knownPregJourney = null; // sig of the data last sent or taken in (diffing)
+  /* WHO MAY SEE HER RECORDS IS SAID BY HER TAP, AND BY NOTHING ELSE. An entry is an update of the data alone: it never
+     says who may see it, and it never makes a record. A record is made whole, list and all, only when a pregnancy starts
+     here (or is claimed or moved here): then each part is owed once. `hers`: the pregnancy of hers this page last took in
+     or began, in which family, begun here or not, and the parts of it still to be made: 1 not sent yet, 2 sent and not
+     answered, 'moved' not sent, and a record there is this one's own (maybeMigrateLegacyJourney). */
+  var hers = { ref: null, p: null, here: false, owed: {} };
+  function owes(p, part) {
+    if (hers.ref !== hhRef || (hers.p !== p && samePreg(hers.p, p) !== 'same')) {
+      hers = { ref: hhRef, p: p, here: true, owed: { journey: 1 } };
+      Object.keys(MAT_CATS).forEach(function (cat) { hers.owed[cat] = 1; });
+    }
+    return !!hers.owed[part] && hers.owed[part] !== 2;
+  }
+  /* Begun here, and this part of it not on the server yet: what is heard of that part is still the last one's. Sent is not
+     enough. On a slow phone a save is some time on its way into the phone's own copy, and until then that copy can show
+     the last one's, an entry of it that waits here included. */
+  function justBegun(p, part) {
+    var u = auth.currentUser, one = samePreg(hers.p, p), owed = hers.owed[part];
+    return !!p && !!u && p.ownerUid === u.uid && hers.ref === hhRef && (one === 'other' || (one === 'same' && (owed === 1 || owed === 2)));
+  }
+  // A part owed is on its way. Refused, it is owed again.
+  function madeWhole(part, sent) {
+    var h = hers, how = h.owed[part]; h.owed[part] = how === 1 ? 2 : 0;
+    return sent.then(function (r) { if (h.owed[part] === 2) h.owed[part] = 0; return r; }, function (e) { h.owed[part] = how; throw e; });
+  }
+  // Her tap: the people she changed, and nobody else. `put` writes one change of the list.
+  function listChange(was, next, put) {
+    var F = firebase.firestore.FieldValue;
+    var on = next.filter(function (m) { return was.indexOf(m) < 0; }), off = was.filter(function (m) { return next.indexOf(m) < 0; });
+    if (on.length) put(F.arrayUnion.apply(F, on));
+    if (off.length) put(F.arrayRemove.apply(F, off));
+    return on.length + off.length;
+  }
   /* The preparation checklist gets its OWN last-synced signature, and it has to.
      knownPregJourney is a whole-document signature, and every device latches permanently
      different from it about a second after boot: applyPregJourney adopts the server's data, then
@@ -283,8 +321,9 @@
      read. So the bytes now live in households/{hid}/pregnancy/{owner}/photos/{photoId}, where
      rules apply the exact gate the metadata already has (owner, or her sharedWith list). */
   var pregPhotoUnsubOwn = null;     // my own journey-photos listener (always on: kept keepsakes survive pregClear)
-  var pregPhotoUnsubOther = null;   // one foreign journey's photos (when her doc is shared with me)
+  var pregPhotoUnsubOther = {};     // one foreign journey's photos (when her doc is shared with me): picture id -> its listener
   var pregPhotoOtherOwner = null;   // whose foreign photos we listen to
+  var pregPhotoOtherDoc = null;     // and her journey as it last arrived, for when my own keepsakes change
   var circlePhotoIds = {};          // ids currently present in the circle-visible /photos collection
   var circlePhotoAuthor = {};       // who added each of those records: who else may delete it (PhotoStore.mayDelete)
   var pregBytesMigrating = false;   // one in-flight migration pass at a time
@@ -1479,6 +1518,11 @@
   };
 
   var signedInAs = '';   // T101: who signed in on this page, family attached or not
+  /* Whose page this is: what is saved on this phone, or sent, is theirs. Not auth.currentUser: when another account signs in over
+     this one, Firebase says the new one there first, keeps it on the phone (some 50 ms), and only then tells this page, whose
+     teardown lets go of the one before. '' with nobody signed in. */
+  function holder() { var u = auth.currentUser; return u ? signedInAs || u.uid : ''; }
+  window.LL.holder = holder;   // app/index.html pageTaken asks it before it writes to a person's own record
   // Everything drawn for the person who has left goes from the page (app/index.html cubbyEmptyPage says why).
   function emptyPage() { try { if (typeof window.cubbyEmptyPage === 'function') window.cubbyEmptyPage(); } catch (e) { console.warn('empty page', e); } }
   function teardown() {
@@ -1510,19 +1554,22 @@
     unackedEv = {}; blobOut = 0; replayEv = null; replayHold = null; replayLater = null;
     blobHeld = 0; askTurn++; asking = false; askFails = 0; clearTimeout(askTimer); askTimer = null;
     hhOwnPending = true; hhAppSer = null; eventsIn = false; leavingNow = false;
-    outboxAt = null; outboxWatch = {}; if (letGoOutbox) { letGoOutbox(); letGoOutbox = null; }
+    outboxAt = null; outboxWatch = {}; letGoPlace(); letGoOutbox = null; takenFrom = {}; lastLooks = {}; outboxFrom = ''; placeGone = false;
     unsub.forEach(function (u) { try { u(); } catch (e) {} });
     matUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
     unsub = []; matUnsub = []; pregUnsub = []; booted = false; knownEvents = {}; serverAuthor = {};
     _lastInviteEmail = ''; // per-uid cache: never let one account's invite email survive into the next
     matOwner = null; matShared = {}; matStarted = null; knownMat = {}; matLoaded = false; matBare = null; pregAnsweredFor = null; matSeen = {}; pregSeen = null;
-    pregOwner = null; pregBack = false; pregShared = []; pregSharedFor = null; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
+    pregOwnSaid = { doc: null, live: false };
+    hers = { ref: null, p: null, here: false, owed: {} };
+    pregOwner = null; pregBack = false; pregEnded = null; pregShared = []; pregSharedFor = null; knownPregJourney = null; knownPrecon = null; legacyBlobPreg = null; pregMigrated = false;
     if (pregPhotoUnsubOwn) { try { pregPhotoUnsubOwn(); } catch (e) {} pregPhotoUnsubOwn = null; }
-    if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
-    pregPhotoOtherOwner = null; circlePhotoIds = {}; circlePhotoAuthor = {}; pregBytesMigrating = false;
+    ensureOtherPregPhotoListener(null); pregPhotoUnsubOther = {}; pregPhotoOtherOwner = null; pregPhotoOtherDoc = null;
+    circlePhotoIds = {}; circlePhotoAuthor = {}; pregBytesMigrating = false;
     ownPregPhotoIds = {}; otherPregPhotoIds = {};
     PhotoStore.privIds = {}; PhotoStore.map = {}; // one account's photo bytes never survive into the next session
+    window.LL.pregPhotoReview = {};
     if (memberEmailsUnsub) { try { memberEmailsUnsub(); } catch (e) {} memberEmailsUnsub = null; }
     // Lane B, D1: one account's link tokens never survive into the next session.
     if (ownerLinksUnsub) { try { ownerLinksUnsub(); } catch (e) {} ownerLinksUnsub = null; }
@@ -1555,6 +1602,7 @@
     state.pregnancy = null;
     state.pregnancyArchive = [];
     knownPregArchive = null; pregArchiveLoaded = false; pregArchiveStamp = 0; pregArchCacheSig = null;
+    pregArchOn = []; pregArchSent = []; pregArchGone = []; pregArchCh = null; pregArchFor = null;
     state.handoff = null;
     handoffMigrated = false;
     if (someoneLeft) emptyPage();
@@ -2051,6 +2099,19 @@
      answer for the account before is not used, and that boot stops (the new account has its own). */
   function sameAccount(user) { return !!(auth.currentUser && user && auth.currentUser.uid === user.uid); }
 
+  /* Whether she has closed the word about our terms (app/index.html termsNote), from the boot's read of her users
+     doc. The app shows it only on the server's answer, never on this phone's copy alone. */
+  function tellTerms(user, s) {
+    try {
+      if (window.cubbyTermsSeen) window.cubbyTermsSeen(user.uid, (s.exists && s.data().termsSeen) || '', !(s.metadata && s.metadata.fromCache));
+    } catch (e) {}
+  }
+  // update, never set: a doc that has gone (a deleted account) is not made again by it.
+  window.LL.saveTermsSeen = function (uid, edition) {
+    var u = auth.currentUser; if (!u || u.uid !== uid) return;
+    db.collection('users').doc(u.uid).update({ termsSeen: edition }).catch(function (e) { console.warn('terms seen', e && e.code); });
+  };
+
   /* Her users doc, from this phone's copy when it has her family in it, so the household can start
      without waiting on the network: on a slow connection the server read alone was 1.2 s of a 2.45 s
      chain before anything was subscribed, and it had no timeout. The server's copy is read alongside.
@@ -2066,9 +2127,10 @@
       // someone else signed in on this phone, and her archive or reminder choices must never reach them.
       if (!sameAccount(user)) return;
       var d = (fresh.exists && fresh.data()) || {}, c = cached.data() || {};
-      if ((d.pregnancyArchiveAt || 0) > (c.pregnancyArchiveAt || 0)) applyPregArchive(user.uid, d);
+      if (stableStringify([d.pregnancyArchive || [], d.pregnancyArchiveGone || []]) !== stableStringify([c.pregnancyArchive || [], c.pregnancyArchiveGone || []])) applyPregArchive(user.uid, d);
       // The server's reminder answer too (a device choice still wins; cubbyAdoptRemindPrefs is idempotent).
       try { if (window.cubbyAdoptRemindPrefs) window.cubbyAdoptRemindPrefs(d.push || null); } catch (e) {}
+      tellTerms(user, fresh);
       /* The server names another family, or none at all (her pointer was cleared when she lost access,
          or the doc is gone): the copy booted a family that is no longer hers, so open again on the
          server's answer. Once a session per answer, so a stale copy can never loop. */
@@ -2131,6 +2193,7 @@
     // Feed, pump and visit reminders are chosen per account: a device that has not chosen takes the
     // account's answer from this same read (app/index.html cubbyAdoptRemindPrefs).
     try { if (snap.exists && window.cubbyAdoptRemindPrefs) window.cubbyAdoptRemindPrefs(snap.data().push || null); } catch (e) {}
+    tellTerms(user, snap);
     if (snap.exists && snap.data().householdId) {
       var curHid = snap.data().householdId;
       settlePending(user, pending, curHid);
@@ -2576,11 +2639,11 @@
   function matSent(cat, p, data, shared) {
     var I = ing(), back = ('mat' in I ? I : PASS).mat(plainCopy(data)), own = {};
     MAT_CATS[cat].forEach(function (k) { if (back[k] !== undefined) own[k] = back[k]; });
-    knownMat[cat] = stableStringify([data, shared]);
+    knownMat[cat] = stableStringify(data);
     matSeen[cat] = { p: p, sig: stableStringify([own, shared]) };
   }
-  // Fold a category doc's data back into state.pregnancy (private fields live in memory only).
-  function applyMatDoc(cat, d) {
+  // Fold a category doc's data back into state.pregnancy (private fields live in memory only). `its`: hers in any case.
+  function applyMatDoc(cat, d, its) {
     if (!d) return;
     /* ONLY the maternal categories fold into state.pregnancy. This guard looks redundant today and
        is not: the mhealth collection is a general owner-private store, this listener is a
@@ -2590,6 +2653,7 @@
        journey doc, which carries sharedWith. Storing anything owner-private outside MAT_CATS
        (medicines, next) would publish it to everyone she told she was pregnant. Fail closed. */
     if (!MAT_CATS[cat]) return;
+    if (!its && justBegun(state.pregnancy, cat) && state.pregnancy.ownerUid === matOwner) return; // the last one's
     matShared[cat] = d.sharedWith || [];
     /* She writes these and her partner's phone draws them, so they get the journey's checks
        (numbers stay numbers, units on their list, lists stay lists). And a doc sets only the keys
@@ -2600,7 +2664,7 @@
     MAT_CATS[cat].forEach(function (k) { if (data[k] !== undefined) own[k] = data[k]; });
     var sig = stableStringify([own, matShared[cat]]), seen = matSeen[cat];
     if (state.pregnancy && knownMat[cat] !== undefined && seen && seen.p === state.pregnancy && seen.sig === sig) return; // nothing new: see matSeen
-    knownMat[cat] = sig; // don't immediately re-write what we just received
+    knownMat[cat] = stableStringify(own); // don't immediately re-write what we just received
     matSeen[cat] = { p: state.pregnancy, sig: sig };
     // No pregnancy here: aside, never a pregnancy made of her health alone (see matBare).
     var into = state.pregnancy || (matBare = matBare || {});
@@ -2708,7 +2772,8 @@
         if (!first && !snap.docChanges().length) return; // only metadata changed (a write of ours settling): nothing new to fold
         applyingRemote = true;
         matBare = state.pregnancy ? null : {}; // rebuilt whole from each answer while no pregnancy is here
-        snap.forEach(function (doc) { applyMatDoc(doc.id, doc.data()); });
+        // Her mood notes are hers, whichever pregnancy they were written in: still there when the server answers, they go on.
+        snap.forEach(function (doc) { applyMatDoc(doc.id, doc.data(), first && doc.id === 'mood'); });
         applyingRemote = false;
         if (first) { matLoaded = true; ensureMaternalListeners._retryMs = 0; }
         if (booted) rerender(); // her health inputs open now (LL.matReady)
@@ -2734,7 +2799,7 @@
       }, function (snaps) { // the listener's first answer, by another road: folded the same way
         applyingRemote = true;
         matBare = state.pregnancy ? null : {};
-        snaps.forEach(function (doc, i) { if (doc.exists) applyMatDoc(cats[i], doc.data()); });
+        snaps.forEach(function (doc, i) { if (doc.exists) applyMatDoc(cats[i], doc.data(), cats[i] === 'mood'); });
         applyingRemote = false;
         matLoaded = true; ensureMaternalListeners._retryMs = 0;
         if (booted) rerender();
@@ -2768,7 +2833,18 @@
       });
     }
   }
-  // The owner writes her changed category docs (data + current sharedWith). No-op for non-owners.
+  // Is there anything in it? A list or a form with nothing in it yet says nothing.
+  function saysSomething(v) { return v !== undefined && v !== null && v !== '' && (typeof v !== 'object' || Object.keys(v).length > 0); }
+  /* A section the server has no record of. It is made only beside her journey, in one act: with the journey gone, neither is
+     written. And it is merged in: one made on another phone of hers meanwhile keeps its list and its other entries. */
+  function firstOfSection(uidNow, cat, more) {
+    var step = db.batch(), at = window.LL.serverTimestamp(), doc = Object.assign({ ownerUid: uidNow, category: cat, updatedAt: at }, more);
+    var fields = Object.keys(doc).filter(function (k) { return k !== 'data'; }).concat(Object.keys(doc.data || {}).map(function (k) { return 'data.' + k; }));
+    step.set(hhRef.collection('mhealth').doc(uidNow).collection('cat').doc(cat), doc, { mergeFields: fields });
+    step.update(hhRef.collection('pregnancy').doc(uidNow), { updatedAt: at });
+    return step.commit();
+  }
+  // The owner writes her changed category docs: the data alone (see hers). No-op for non-owners. True: the server has it all.
   async function syncMaternal(uidNow) {
     var p = state.pregnancy;
     if (!hhRef || !p || !p.ownerUid || p.ownerUid !== uidNow) return; // only the owner writes her own health
@@ -2779,13 +2855,16 @@
     Object.keys(MAT_CATS).forEach(function (cat) {
       var data = {};
       MAT_CATS[cat].forEach(function (k) { if (p[k] !== undefined) data[k] = p[k]; });
-      var shared = matShared[cat] || [];
-      var sig = stableStringify([data, shared]);
-      if (knownMat[cat] === sig) return;
+      var shared = matListOf(p, cat), start = owes(p, cat), had = knownMat[cat] !== undefined;
+      if (!start && knownMat[cat] === stableStringify(data)) return;
+      var some = {}; Object.keys(data).forEach(function (k) { if (saysSomething(data[k])) some[k] = data[k]; });
+      if (!start && !had && !Object.keys(some).some(function (k) { return k !== 'glucoseUnit'; })) return; // no record there, and nothing to say
       matSent(cat, p, data, shared);
-      writes.push(base.doc(cat).set({ ownerUid: uidNow, category: cat, data: data, sharedWith: shared, updatedAt: window.LL.serverTimestamp() }));
+      if (start) writes.push(madeWhole(cat, base.doc(cat).set({ ownerUid: uidNow, category: cat, data: data, sharedWith: shared, updatedAt: window.LL.serverTimestamp() })));
+      else if (had) writes.push(base.doc(cat).update({ data: data, updatedAt: window.LL.serverTimestamp() }));
+      else writes.push(firstOfSection(uidNow, cat, { data: some }).catch(function (e) { delete knownMat[cat]; throw e; }));
     });
-    if (writes.length) { try { await Promise.all(writes); } catch (e) { console.warn('mhealth push', e); } }
+    try { await Promise.all(writes); return true; } catch (e) { console.warn('mhealth push', e); return false; }
   }
 
   /* ---------- pregnancy-journey sync (owner-owned pregnancy doc, Item 7) ---------- */
@@ -2808,9 +2887,11 @@
      value, so this stays a narrow rule rather than "ignore the server when we feel like it". */
   function applyPregJourney(owner, d) {
     if (!d) return;
-    pregShared = d.sharedWith || [];
     var data = ing().blob(d.data || {}); // a partner writes data.precon here, so it is ingested like the blob
-    var sig = stableStringify([data, pregShared]), me = auth.currentUser && auth.currentUser.uid;
+    var me = auth.currentUser && auth.currentUser.uid, one = samePreg(state.pregnancy, data);
+    if (owner === me && one === 'other' && justBegun(state.pregnancy, 'journey')) return; // the last one's: see justBegun
+    pregShared = d.sharedWith || [];
+    var sig = stableStringify([data, pregShared]);
     if (owner === me && state.pregnancy && knownPregJourney !== null && pregSeen && pregSeen.p === state.pregnancy && pregSeen.sig === sig) {
       state.pregnancy.ownerUid = owner; matBare = null; return; // nothing new in her own journey: see matSeen
     }
@@ -2821,7 +2902,7 @@
     var unsaved = false;
     try {
       if (knownPregJourney && state.pregnancy) {
-        unsaved = stableStringify([pregJourneyData(state.pregnancy), pregShared]) !== knownPregJourney;
+        unsaved = stableStringify(pregJourneyData(state.pregnancy)) !== knownPregJourney;
       }
     } catch (e) { unsaved = false; }
     var keepAppts = (unsaved && Array.isArray(p.appts)) ? p.appts : null;
@@ -2842,13 +2923,17 @@
     else { try { knownPrecon = stableStringify(data.precon || []); } catch (e) {} }
     p.ownerUid = owner; // routing meta lives on the doc, not in data
     state.pregnancy = pregSharedFor = p;
+    if (owner === me) { // on the server, so nothing of it is made again; one begun here still owes what has not gone out
+      if (hers.ref === hhRef && hers.p === p && one !== 'other') delete hers.owed.journey;
+      else hers = { ref: hhRef, p: p, here: false, owed: {} };
+    }
     // Her pregnancy has come onto a phone that held none, after her health's answer: that answer is its health.
     if (matBare && !had && owner === matOwner) Object.keys(matBare).forEach(function (k) { p[k] = matBare[k]; });
     matBare = null;
 
     // Adopt the server signature ONLY when nothing local is waiting to go out. Doing it
     // unconditionally is what cancelled the write.
-    if (!unsaved) knownPregJourney = sig;
+    if (!unsaved) knownPregJourney = stableStringify(data);
     pregSeen = { p: p, sig: sig };
   }
   // Who may see this pregnancy. She says it for each one: a list that came with another is not this one's.
@@ -2867,6 +2952,7 @@
     if (!hhRef || !u || p.ownerUid !== u.uid || (matLoaded && matOwner === u.uid)) return;
     var base = hhRef.collection('mhealth').doc(u.uid).collection('cat');
     Object.keys(MAT_CATS).forEach(function (cat) {
+      if (cat === 'mood') return; // never shared; and a write of ours on its way would show it as there when it is gone
       base.doc(cat).update({ sharedWith: [], updatedAt: window.LL.serverTimestamp() })
         .catch(function (e) { if (!e || e.code !== 'not-found') console.warn('mhealth lists', e && e.code); });
     });
@@ -2886,8 +2972,8 @@
   /* ---------- pregnancy photo BYTES (owner-gated subcollection) ---------- */
   // Bytes live in households/{hid}/pregnancy/{owner}/photos/{photoId} = {data, authorId}.
   // Two listeners can feed PhotoStore.map: my OWN subcollection (always attached — rules always
-  // allow it, and after a kept loss these are the kept keepsakes) and at most ONE foreign
-  // journey's (attached only once her doc is readable, i.e. she shared with me).
+  // allow it, and after a kept loss these are the kept keepsakes) and the pictures at most ONE
+  // foreign journey names (attached only once her doc is readable, i.e. she shared with me).
   var ownPregPhotoIds = {}, otherPregPhotoIds = {};
   function handlePregPhotoSnap(snap, bag) {
     snap.docChanges().forEach(function (ch) {
@@ -2910,21 +2996,47 @@
       .onSnapshot(function (snap) { handlePregPhotoSnap(snap, ownPregPhotoIds); },
         function (e) { /* nothing readable yet; ignore */ });
   }
-  function ensureOtherPregPhotoListener(owner) {
-    if (owner === pregPhotoOtherOwner) return;
-    if (pregPhotoUnsubOther) { try { pregPhotoUnsubOther(); } catch (e) {} pregPhotoUnsubOther = null; }
-    // Drop the old journey's bytes from the map: losing read access (unshared, or a loss she
-    // chose not to broadcast) must also stop these photos rendering on this device.
-    Object.keys(otherPregPhotoIds).forEach(function (id) {
-      delete PhotoStore.privIds[id];
-      if (!circlePhotoIds[id]) delete PhotoStore.map[id];
+  /* The pictures a journey shared with me names, its moments and its cards, and those my own keepsakes of that birth
+     name (archiveBornPregnancy). Only a birth writes bornBabyId. A keepsake from before 23 Aug 2026 does not say whose
+     it was, so it is asked for too. */
+  function pregPhotoNames(owner, d) {
+    var data = (d && d.data) || {}, rows = [], ids = {};
+    var add = function (moments, cards) { rows = rows.concat(Array.isArray(moments) ? moments : [], Object.keys(cards || {}).map(function (k) { return cards[k]; })); };
+    add(data.moments, data.journey && data.journey.saved);
+    (state.pregnancyArchive || []).forEach(function (a) { if (a && a.bornBabyId && (!a.ownerUid || a.ownerUid === owner)) add(a.moments, a.journey); });
+    rows.forEach(function (r) { var id = String((r && r.photoId) || ''); if (id && !/\/|^\.\.?$|^__.*__$/.test(id)) ids[id] = 1; }); // only what can be a document's name
+    return ids;
+  }
+  /* A journey shared with me: the pictures it names, asked for one by one as they are named and let go as they are not.
+     Never the collection. */
+  function ensureOtherPregPhotoListener(owner, d) {
+    var names = owner ? pregPhotoNames(owner, d) : {}, same = owner === pregPhotoOtherOwner;
+    // No longer named, or no longer readable: it stops rendering here.
+    Object.keys(pregPhotoUnsubOther).forEach(function (raw) {
+      if (same && names[raw]) return;
+      try { pregPhotoUnsubOther[raw](); } catch (e) {}
+      delete pregPhotoUnsubOther[raw];
+      dropOtherPregPhoto(ingestId(raw));
     });
-    otherPregPhotoIds = {};
-    pregPhotoOtherOwner = owner;
+    pregPhotoOtherOwner = owner; pregPhotoOtherDoc = owner ? d : null;
     if (!owner || !hhRef) return;
-    pregPhotoUnsubOther = hhRef.collection('pregnancy').doc(owner).collection('photos')
-      .onSnapshot(function (snap) { handlePregPhotoSnap(snap, otherPregPhotoIds); },
-        function (e) { if (pregPhotoOtherOwner === owner) ensureOtherPregPhotoListener(null); });
+    var at = hhRef.collection('pregnancy').doc(owner).collection('photos');
+    Object.keys(names).forEach(function (raw) {
+      if (pregPhotoUnsubOther[raw]) return;
+      pregPhotoUnsubOther[raw] = at.doc(raw).onSnapshot(function (doc) {
+        var id = ingestId(raw), bytes = doc.exists ? ing().photo(doc.data().data) : '';
+        if (!bytes) dropOtherPregPhoto(id);
+        else { otherPregPhotoIds[id] = 1; PhotoStore.privIds[id] = 1; PhotoStore.map[id] = bytes; }
+        if (booted) rerender();
+      }, function (e) { if (pregPhotoOtherOwner === owner) ensureOtherPregPhotoListener(null); });
+    });
+  }
+  // My keepsakes changed (read from my own record, kept, or removed): ask for what they name now.
+  function keptPregPhotosChanged() { if (pregPhotoOtherOwner) ensureOtherPregPhotoListener(pregPhotoOtherOwner, pregPhotoOtherDoc); }
+  function dropOtherPregPhoto(id) {
+    if (!otherPregPhotoIds[id]) return;
+    delete otherPregPhotoIds[id]; delete PhotoStore.privIds[id];
+    if (!circlePhotoIds[id]) delete PhotoStore.map[id];
   }
 
   // LAZY MIGRATION (PRIV: pregnancy bytes). Before this build the bytes of every pregnancy
@@ -2933,45 +3045,76 @@
   // referenced byte doc into the owner-gated subcollection, then delete the circle copy.
   // Copy-first and awaited, so a failure can never lose bytes; a failed delete just leaves
   // the old copy for the next pass.
-  function pregReferencedPhotoIds() {
+  /* 05: only the photos of journeys and archive entries that are THIS person's. A partner's phone can hold her
+     moments in its own archive (archiveBornPregnancy copies them there, with her ownerUid); moving those into his
+     private photos and deleting the circle copy would take them from her. A loss's kept memories name no owner: those
+     move when the photo itself says this person added it, and the rest stay. A partner's own copy of a born pregnancy
+     shows the photos moved here only while she shares her journey, as its moments already do: her choice rules. */
+  function pregReferencedPhotoIds(uidNow) {
     var ids = {};
     var p = state.pregnancy || {};
-    (p.moments || []).forEach(function (m) { if (m && m.photoId) ids[m.photoId] = 1; });
-    var saved = (p.journey && p.journey.saved) || {};
-    Object.keys(saved).forEach(function (k) { var r = saved[k]; if (r && r.photoId) ids[r.photoId] = 1; });
+    if (uidNow && p.ownerUid === uidNow) {
+      (p.moments || []).forEach(function (m) { if (m && m.photoId) ids[m.photoId] = 1; });
+      var saved = (p.journey && p.journey.saved) || {};
+      Object.keys(saved).forEach(function (k) { var r = saved[k]; if (r && r.photoId) ids[r.photoId] = 1; });
+    }
     (state.pregnancyArchive || []).forEach(function (a) {
-      (a.moments || []).forEach(function (m) { if (m && m.photoId) ids[m.photoId] = 1; });
+      if (!uidNow || !a || (a.ownerUid && a.ownerUid !== uidNow)) return;
+      var cards = a.journey || {};
+      (a.moments || []).concat(Object.keys(cards).map(function (k) { return cards[k]; })).forEach(function (m) {
+        if (m && m.photoId && (a.ownerUid || (a.loss && circlePhotoAuthor[m.photoId] === uidNow))) ids[m.photoId] = 1;
+      });
     });
     return Object.keys(ids);
   }
   function maybeMigratePregPhotoBytes() {
     if (pregBytesMigrating || !hhRef || !photosRef) return;
-    var uidNow = auth.currentUser && auth.currentUser.uid; if (!uidNow) return;
+    // Not until the server's copy of the family's record and all its older entries are in: a photo one of them uses must be seen to be used.
+    if (!booted || window.cubbyHistoryPending || hhFromCache) return;
+    var uidNow = holder(); if (!uidNow || auth.currentUser.uid !== uidNow) return;   // not in the moment another account signs in over this one
     var p = state.pregnancy;
     var ownsJourney = !!(p && p.ownerUid && p.ownerUid !== 'local' && p.ownerUid === uidNow);
-    var hasKept = (state.pregnancyArchive || []).some(function (a) { return (a.moments || []).length; });
-    if (!ownsJourney && !hasKept) return; // nothing here is ours to relocate
-    var pending = pregReferencedPhotoIds().filter(function (id) { return circlePhotoIds[id] && PhotoStore.map[id]; });
+    if (!ownsJourney && !(state.pregnancyArchive || []).length) return; // nothing here is ours to relocate
+    var review = window.LL.pregPhotoReview = window.LL.pregPhotoReview || {};
+    var pending = pregReferencedPhotoIds(uidNow).filter(function (id) { return circlePhotoIds[id] && PhotoStore.map[id] && !review[id]; });
     if (!pending.length) return;
     pregBytesMigrating = true;
-    var priv = hhRef.collection('pregnancy').doc(uidNow).collection('photos');
+    var priv = hhRef.collection('pregnancy').doc(uidNow).collection('photos'), circle = photosRef;
     (async function () {
       for (var i = 0; i < pending.length; i++) {
-        var id = pending[i];
+        var id = pending[i], bytes = PhotoStore.map[id];
         try {
-          await priv.doc(docKey(id)).set({ data: PhotoStore.map[id], authorId: uidNow });
+          /* 05: the circle copy is retired only once the SERVER shows the private copy, byte for byte. A photo the
+             family's shared record also uses (a gallery photo, an avatar) is not hers alone to move: it is left
+             where it is and named for review (its id and why, never its bytes). */
+          if (usedOutsidePregnancy(id)) { review[id] = 'used-outside-pregnancy'; continue; }
+          await priv.doc(docKey(id)).set({ data: bytes, authorId: uidNow });
+          var back = await priv.doc(docKey(id)).get({ source: 'server' });
+          if (!back.exists || back.get('data') !== bytes) { console.warn('preg photo migrate: private copy not confirmed', id); continue; }
           PhotoStore.privIds[id] = 1; ownPregPhotoIds[id] = 1;
-          await photosRef.doc(docKey(id)).delete();
-        } catch (e) { console.warn('preg photo migrate', e); }
+          if (circle !== photosRef || hhFromCache) break; // the family changed under the pass, or its record is only this phone's copy now
+          await circle.doc(docKey(id)).delete();
+        } catch (e) {
+          if (e && e.code === 'permission-denied') review[id] = 'refused'; // not this person's to retire: once is enough this session
+          console.warn('preg photo migrate', e);
+        }
       }
     })().then(function () { pregBytesMigrating = false; }, function () { pregBytesMigrating = false; });
+  }
+  window.addEventListener('cubby-history', maybeMigratePregPhotoBytes);
+  // Is this photo id used anywhere in the family's shared record, outside her pregnancy and its kept archive?
+  function usedOutsidePregnancy(id) {
+    try {
+      var o = Object.assign({}, state); delete o.pregnancy; delete o.pregnancyArchive;
+      return JSON.stringify(o).indexOf(JSON.stringify(String(id))) >= 0;
+    } catch (e) { return true; }
   }
   // Listen to the journey doc we're permitted to read: the owner reads her own;
   // a non-owner tries each member's doc (ones not shared with us fail permission and are ignored).
   function ensurePregListeners(uidNow) {
     if (pregFor && pregFor.ref === hhRef && pregFor.uid === uidNow) { followMemberList(uidNow); return; }
     pregUnsub.forEach(function (u) { try { u(); } catch (e) {} });
-    pregUnsub = []; pregOwner = null; pregBack = false; pregShared = []; knownPregJourney = null; knownPrecon = null;
+    pregUnsub = []; pregOwner = null; pregBack = false; pregEnded = null; pregShared = []; knownPregJourney = null; knownPrecon = null;
     if (!hhRef || !uidNow) return;
     pregFor = { ref: hhRef, uid: uidNow };
     pregUnsub.push(function () {
@@ -3011,21 +3154,33 @@
         }, wait);
       }
       own.push(base.doc(uidNow).onSnapshot({ includeMetadataChanges: true }, function (doc) {
+        pregOwnSaid = { doc: doc, live: !doc.metadata.fromCache || pregOwnSaid.live };
         if (answered(doc) && booted) rerender();
       }, refused));
       // The owner (or whoever holds her own doc) reads her own journey.
       own.push(base.doc(uidNow).onSnapshot(function (doc) {
         journeyHeld = serverCopy(doc);
         applyingRemote = true;
-        if (doc.exists) {
-          if (!(doc.metadata && doc.metadata.hasPendingWrites)) pregBack = true; // the server's copy, not the echo of her own write
+        var servers = !(doc.metadata && doc.metadata.hasPendingWrites);
+        /* A save of this phone's that is still on its way shows her journey as there, even once the server has said it is
+           gone. That copy is not taken in; one of the server's own is. */
+        var onlyOurs = doc.exists && !servers && samePreg(pregEnded, (doc.data() || {}).data) === 'same';
+        if (doc.exists && !onlyOurs) {
+          if (servers) { pregBack = true; pregEnded = null; } // the server's copy, not the echo of her own write
           pregOwner = uidNow; applyPregJourney(uidNow, doc.data()); ensureMaternalListeners(uidNow);
-        } else {
+          if (servers && hers.p === state.pregnancy) hers.here = false; // it is there: from now on it can be closed elsewhere
+        } else if (!onlyOurs) {
           /* Gone. Taken from this phone only if the server had shown it her journey. One she has just written
              here, that has not come back yet, stays: the Firestore emulator can report it gone when another
              write's answer overtakes hers (preg-tick-race and loss-archive, red in CI; main too under 400 ms of
-             latency), and on the real server that can only be her write being refused. */
-          if (pregOwner === uidNow && pregBack) { pregOwner = null; clearPregJourneyState(); }
+             latency), and on the real server that can only be her write being refused. The one on the
+             screen, when it was not begun here, has been closed if the server itself says so: what this phone still had to
+             say of it does not keep it. And one just begun here is not the one that is gone. */
+          var closed = !!hers.p && hers.p === state.pregnancy && hers.ref === hhRef && !hers.here && !(doc.metadata && doc.metadata.fromCache);
+          if (pregOwner === uidNow && (pregBack || closed) && !justBegun(state.pregnancy, 'journey')) {
+            if (state.pregnancy && !(doc.metadata && doc.metadata.fromCache)) pregEnded = { createdAt: state.pregnancy.createdAt };
+            pregOwner = null; clearPregJourneyState();
+          }
           pregBack = false;
         }
         applyingRemote = false;
@@ -3088,7 +3243,7 @@
       if (!doc.exists) { if (pregOwner === m) { pregOwner = null; clearPregJourneyState(); if (booted) rerender(); } return; }
       applyingRemote = true; pregOwner = m; applyPregJourney(m, doc.data()); applyingRemote = false;
       ensureMaternalListeners(uidNow);
-      ensureOtherPregPhotoListener(m); // her doc is readable -> her photo bytes are too
+      ensureOtherPregPhotoListener(m, doc.data()); // her doc is readable -> so are the pictures it names
       if (booted) rerender();
     }
     var ref = hhRef.collection('pregnancy').doc(m);
@@ -3150,69 +3305,111 @@
       }
     }
   }
-  // The owner writes her changed journey doc (data + current sharedWith). A member she shared it
-  // with writes the preparation checklist and nothing else.
+  // The owner writes her changed journey doc: the data alone (see hers). A member she shared it
+  // with writes the preparation checklist and nothing else. True: the server has it.
   async function syncPregJourney(uidNow) {
     var p = state.pregnancy;
     if (!hhRef || !p || !p.ownerUid) return;
     if (p.ownerUid !== uidNow) { syncSharedPrecon(uidNow); return; }
     var data = pregJourneyData(p);
-    var shared = pregListOf(p);
-    var sig = stableStringify([data, shared]);
-    if (knownPregJourney === sig) return;
+    var shared = pregListOf(p), start = owes(p, 'journey');
+    var sig = stableStringify(data);
+    if (!start && knownPregJourney === sig) return true;
     knownPregJourney = sig;
     pregSeen = { p: p, sig: stableStringify([ing().blob(plainCopy(data)), shared]) };
     try {
-      await hhRef.collection('pregnancy').doc(uidNow)
-        .set({ ownerUid: uidNow, data: data, sharedWith: shared, updatedAt: window.LL.serverTimestamp() });
-      // Her whole-document write carries the checklist too, so it is no longer hers alone to owe.
+      var ref = hhRef.collection('pregnancy').doc(uidNow);
+      if (start) await madeWhole('journey', ref.set({ ownerUid: uidNow, data: data, sharedWith: shared, updatedAt: window.LL.serverTimestamp() }));
+      else await ref.update({ data: data, updatedAt: window.LL.serverTimestamp() });
+      // Her write carries the checklist too, so it is no longer hers alone to owe.
       knownPrecon = stableStringify(data.precon || []);
-    } catch (e) { console.warn('pregnancy journey push', e); }
+      return true;
+    } catch (e) { console.warn('pregnancy journey push', e); return false; }
   }
 
   /* ---------- kept-after-loss archive sync (owner-private, users/{uid}) ---------- */
-  // A per-uid localStorage cache {at, arr}, written synchronously on every persist() (see
-  // scheduledPush): a tab closed inside the 350 ms push debounce, right after she chose "Keep
-  // my memories", must still not lose them. Keyed by uid so one account's loss is never
-  // another's to read. `at` moves ONLY when the archive itself changes, so at boot the fresher
-  // of cache vs cloud wins — a crash-cached keep beats an old cloud [], while a remove done on
-  // another device is never resurrected by this device's stale cache.
-  var pregArchiveStamp = 0;   // when the adopted archive last changed (ms)
+  /* The kept list is one field, and each of her devices holds all of it. So a device never sends the list: it sends what was
+     changed on it, entry by entry (pregArchDiff), and every reading starts from the server's list as it stands there, with
+     this device's unsent changes on top (applyPregArchive).
+       pregArchOn     the entries the server has, for all this device has HEARD: read, or sent and answered
+       pregArchSent   the same with what is on its way
+       pregArchGone   what she has removed for good, on any device: an entry's id, or its id + '/memories' when the entry stays
+                      without its photos and cards. A device that comes late with that entry doesn't bring it back.
+     A per-uid localStorage copy {at, arr, ch} is written synchronously on every persist() (see scheduledPush): a tab closed
+     inside the 350 ms push debounce, right after she chose "Keep my memories", must still not lose them. `ch` is what of it
+     the server has not answered yet. Keyed by uid, so one account's record is never another's to read. */
+  var pregArchiveStamp = 0;   // when the list last changed here or there (ms)
   var pregArchCacheSig = null; // sig behind the stamp (advance `at` only on real change)
+  var pregArchOn = [], pregArchSent = [], pregArchGone = [], pregArchCh = null, pregArchFor = null; // pregArchFor: whose they are
+  // Later than any change this device has heard of, also where its clock is behind: an older Cubby goes by this stamp alone.
+  function pregArchNow() { return Math.max(Date.now(), pregArchiveStamp + 1); }
   function pregArchCacheKey(uidNow) { return 'cubby-pregarch-' + uidNow; }
+  function pregArchList(v) { return (Array.isArray(v) ? v : []).filter(function (a) { return !!a && typeof a === 'object'; }); }
+  function pregArchFull(a) { return !!((a.moments || []).length || Object.keys(a.journey || {}).length); }
+  function pregArchNot(list) { var has = {}; list.forEach(function (a) { has[stableStringify(a)] = 1; }); return function (a) { return !has[stableStringify(a)]; }; }
+  // From one list to the other: the entries to take out, each as it stands there, the ones to put in, and what is removed for good.
+  function pregArchDiff(from, to) {
+    var by = {}, gone = [];
+    to.forEach(function (a) { if (a.id) by[a.id] = a; });
+    from.forEach(function (a) {
+      var b = a.id && by[a.id];
+      if (a.id && !b) gone.push(String(a.id)); else if (b && pregArchFull(a) && !pregArchFull(b)) gone.push(a.id + '/memories');
+    });
+    return { out: from.filter(pregArchNot(to)), add: to.filter(pregArchNot(from)), gone: gone };
+  }
+  function pregArchPut(list, out, add) { return list.filter(pregArchNot(out.concat(add))).concat(add); }
+  // The list as she sees it: nothing she removed, one entry for each id (the one that arrived last), the newest first.
+  function pregArchShown(list, gone) {
+    var last = {}, no = {};
+    gone.forEach(function (g) { no[g] = 1; }); list.forEach(function (a, i) { if (a.id) last[a.id] = i; });
+    return list.map(function (a, i) { return { a: a.id && no[a.id + '/memories'] && pregArchFull(a) ? Object.assign({}, a, { moments: [], journey: {} }) : a, i: i }; })
+      .filter(function (x) { return !x.a.id || (last[x.a.id] === x.i && !no[x.a.id]); })
+      .sort(function (x, y) { return (y.a.endedAt || 0) - (x.a.endedAt || 0) || x.i - y.i; }).map(function (x) { return x.a; });
+  }
+  // What the server has not answered yet, worked out again only when one side changed: every persist() asks.
+  function pregArchUnsent(sig, arr) {
+    if (!pregArchCh || pregArchCh.sig !== sig || pregArchCh.on !== pregArchOn) pregArchCh = { sig: sig, on: pregArchOn, ch: pregArchDiff(pregArchOn, plainCopy(arr)) };
+    return pregArchCh.ch;
+  }
   function savePregArchiveCache(uidNow) {
     if (!uidNow) return;
     try {
       var arr = state.pregnancyArchive || [];
       var sig = stableStringify(arr);
-      if (sig !== pregArchCacheSig) { pregArchCacheSig = sig; pregArchiveStamp = Date.now(); }
-      localStorage.setItem(pregArchCacheKey(uidNow), JSON.stringify({ at: pregArchiveStamp, arr: arr }));
+      if (sig !== pregArchCacheSig) { pregArchCacheSig = sig; pregArchiveStamp = pregArchNow(); }
+      localStorage.setItem(pregArchCacheKey(uidNow), JSON.stringify({ at: pregArchiveStamp, arr: arr, ch: pregArchUnsent(sig, arr) }));
     } catch (e) {}
   }
-  // Fold the users/{uid} doc into state at boot. Whichever side changed most recently wins;
-  // adopting the cache leaves the sync dirty (knownPregArchive=null) so the next push writes it
-  // up. Nothing here ever deletes anything.
+  // Fold the users/{uid} doc into state at boot. A copy without `ch` is from an app that sent the list whole: newer than the
+  // server's, its entries go on top; nothing of the server's is taken out for it.
   function applyPregArchive(uidNow, d) {
-    var cloudArr = (d && Array.isArray(d.pregnancyArchive)) ? d.pregnancyArchive : null;
-    var cloudAt = (d && typeof d.pregnancyArchiveAt === 'number') ? d.pregnancyArchiveAt : 0;
+    var list = pregArchList(d && d.pregnancyArchive), cloudAt = (d && typeof d.pregnancyArchiveAt === 'number') ? d.pregnancyArchiveAt : 0;
     var cache = null;
     try {
       var raw = localStorage.getItem(pregArchCacheKey(uidNow));
       if (raw) { cache = JSON.parse(raw); if (Array.isArray(cache)) cache = { at: 0, arr: cache }; }
     } catch (e) { cache = null; }
-    if (cache && Array.isArray(cache.arr) && (cache.at || 0) > cloudAt) {
-      // The cache is fresher: a crash (or a failed push) beat the cloud. Restore, and push up.
-      state.pregnancyArchive = cache.arr;
-      pregArchiveStamp = cache.at || 0;
-      knownPregArchive = null;
-    } else {
-      state.pregnancyArchive = cloudArr || [];
-      pregArchiveStamp = cloudAt;
-      knownPregArchive = stableStringify(state.pregnancyArchive);
-    }
+    var ch = (cache && cache.ch) || { add: cache && (cache.at || 0) > cloudAt ? cache.arr : [] };
+    /* Read here, a record can already carry this device's own waiting saves, and the server may still say no to them: what is
+       in `ch` counts as not sent until it is answered. Sent twice, it is there once. */
+    pregArchFor = uidNow; pregArchOn = plainCopy(pregArchPut(list, pregArchList(ch.add), pregArchList(ch.out))); pregArchSent = pregArchOn;
+    pregArchGone = ((d && Array.isArray(d.pregnancyArchiveGone)) ? d.pregnancyArchiveGone : []).concat(ch.gone || []);
+    state.pregnancyArchive = plainCopy(pregArchShown(pregArchPut(list, pregArchList(ch.out), pregArchList(ch.add)), pregArchGone));
+    pregArchiveStamp = Math.max(cloudAt, (cache && cache.at) || 0);
     pregArchCacheSig = stableStringify(state.pregnancyArchive);
+    var left = pregArchDiff(pregArchOn, state.pregnancyArchive);
+    knownPregArchive = left.out.length || left.add.length ? null : pregArchCacheSig; // null: something is still to go out
     pregArchiveLoaded = true;
     savePregArchiveCache(uidNow);
+    keptPregPhotosChanged();
+  }
+  // A save that failed, counted like any other: why, how many times, and whether there was a signal. Never what it was.
+  function saveFailed(e, retries) {
+    try {
+      var code = String((e && e.code) || '');
+      if (window.cubbyTrack) window.cubbyTrack('save.failed', { error: code === 'permission-denied' ? 'permission_denied' : /unavailable/.test(code) ? 'unavailable' : /deadline/.test(code) ? 'deadline'
+        : /resource-exhausted/.test(code) ? 'quota' : /too large|exceeds/i.test(String(e && e.message)) ? 'too_large' : 'other', retries: Math.min(50, retries), offline: navigator.onLine === false ? 'yes' : 'no' });
+    } catch (e3) {}
   }
   // The archive's share of persist(): only she can write her own users doc (rules), and merge
   // keeps householdId / push tokens / acq intact. Mirrors the events retry pattern — a failed
@@ -3221,14 +3418,30 @@
     if (!uidNow || !pregArchiveLoaded) return; // never push (especially not []) before the boot read landed
     var arr = state.pregnancyArchive || [];
     var sig = stableStringify(arr);
-    if (sig !== pregArchCacheSig) { pregArchCacheSig = sig; pregArchiveStamp = Date.now(); } // changed outside persist()
+    if (sig !== pregArchCacheSig) { pregArchCacheSig = sig; pregArchiveStamp = pregArchNow(); } // changed outside persist()
     if (knownPregArchive === sig) return;
     knownPregArchive = sig;
+    var ch = { out: [], add: [], gone: [] }, mine = function () { return pregArchFor === uidNow; };
     try {
-      await db.collection('users').doc(uidNow).set({ pregnancyArchive: arr, pregnancyArchiveAt: pregArchiveStamp || Date.now() }, { merge: true });
+      // A clean copy: Firestore refuses all of it for one value that is `undefined`, a field somebody left open.
+      var is = plainCopy(arr);
+      ch = pregArchDiff(pregArchSent, is);
+      if (!ch.out.length && !ch.add.length) return;
+      /* One write in two steps, all of it or nothing, in the queue like any other: it needs no signal, and keeps its place
+         ahead of the records an entry was copied from. */
+      var step = db.batch(), her = db.collection('users').doc(uidNow), F = firebase.firestore.FieldValue, at1 = pregArchiveStamp || Date.now();
+      if (ch.out.length) step.set(her, Object.assign({ pregnancyArchive: F.arrayRemove.apply(F, ch.out), pregnancyArchiveAt: at1 }, ch.gone.length ? { pregnancyArchiveGone: F.arrayUnion.apply(F, ch.gone) } : {}), { merge: true });
+      if (ch.add.length) step.set(her, { pregnancyArchive: F.arrayUnion.apply(F, ch.add), pregnancyArchiveAt: at1 }, { merge: true });
+      pregArchSent = pregArchPut(pregArchSent, ch.out, ch.add); pregArchGone = pregArchGone.concat(ch.gone);
+      await step.commit();
+      syncPregArchive._fails = 0;
+      if (mine() && !deletingAccount) { pregArchOn = pregArchPut(pregArchOn, ch.out, ch.add); savePregArchiveCache(uidNow); }
     } catch (e) {
-      if (knownPregArchive === sig) knownPregArchive = null;
+      if (!mine()) return; // somebody else's list is on this page now
+      pregArchSent = pregArchPut(pregArchSent, ch.add, ch.out); knownPregArchive = null; // it goes out again with the next save
       console.warn('pregnancy archive push', e);
+      var n = syncPregArchive._fails = (syncPregArchive._fails || 0) + 1, at = Date.now();
+      if (!syncPregArchive._saidAt || at - syncPregArchive._saidAt > 120000) { syncPregArchive._saidAt = at; saveFailed(e, n - 1); } // as often as pushNow says it
     }
   }
   // One-time migration: relocate a legacy in-blob journey to the owner-owned doc, then strip the
@@ -3314,8 +3527,8 @@
       // Preserve existing visibility: share the journey with the current circle (everyone who could
       // already see it via the blob). The owner can trim this later in the privacy sheet.
       if (journeyOwed) pregShared = ((window.LL.members && Object.keys(window.LL.members)) || []).filter(function (m) { return m !== uidNow; });
-      if (journeyOwed) { knownPregJourney = null; pregSharedFor = p; } // force the journey to be written
-      catsOwed.forEach(function (c) { delete knownMat[c]; });
+      if (journeyOwed) { pregSharedFor = p; hers = { ref: hhRef, p: p, here: true, owed: { journey: 1 } }; } // the journey is made here
+      catsOwed.forEach(function (c) { hers.owed[c] = 'moved'; }); // and so is each of these, with the list just read
       // Both started in THIS tick, as pushNow does: once the journey doc lands, its own listener folds
       // that doc into state.pregnancy, and nothing may be read from state after that point.
       return Promise.all([syncPregJourney(uidNow), syncMaternal(uidNow)]).then(readServer).then(function (after) {
@@ -3958,11 +4171,14 @@
      refusal after that is a removal (showAccessLost). Still a member, or no answer: the page opens again, since its
      listener has died. */
   var lostPremise = null;
+  /* An answer about one person's access is used only on that person's page, while the family it is about is the one open there. The
+     answer can take a while, and the account signed in can change meanwhile; for a moment (holder) before the page lets go. */
+  function theirPage(u, ref) { return !!ref && ref === hhRef && sameAccount(u) && holder() === u.uid; }
   function confirmAccessLost() {
     if (accessLostShown || lostPremise || deletingAccount) return;   // a deletion owns the screen until it ends
     if (deletingElsewhere(auth.currentUser)) return deferAccessCheck(auth.currentUser);   // and in her other tabs, while it beats (T106)
     var u = auth.currentUser, ref = hhRef;
-    if (!u || !ref) return showAccessLost();
+    if (!u || !ref) return;
     /* A family she made that has not reached the server yet (its born marker names it, unacknowledged): nobody else
        can be in it, so a refusal is never a removal. The family stays shown from the phone, her writes keep
        queuing, nothing is covered, wiped, said or written. Once her pointer is answered the page opens again,
@@ -3971,7 +4187,8 @@
     lostPremise = db.collection('users').doc(u.uid).get({ source: 'cache' })
       .then(function (s) { return s.metadata.hasPendingWrites; }, function () { return false; })
       .then(function (pending) {
-        if (!pending) return showAccessLost();
+        if (!pending) return showAccessLost(u, ref);
+        if (!theirPage(u, ref)) return;   // nor is anybody else's page covered while the answer is waited for
         /* Until it is answered, the family that refused her is not shown and the widget forgets it: anything
            logged into it would be refused, and the glass would keep a baby she may have lost. Her pointer and the
            note wait. If she is in the family after all, the reload boots it again and the widget exports it. */
@@ -3995,12 +4212,14 @@
             if (d && d.householdId === ref.id) return 'hers';
             return d && !d.householdId && (d.formerHouseholdIds || []).indexOf(ref.id) >= 0 ? 'lost' : '';
           }, function () { return 'hers'; }).then(function (stillHers) {
+            if (!theirPage(u, ref)) return;   // a page that is somebody else's by now is not opened again under them
             if (!stillHers) { location.reload(); return; }
           // Refused again: she is out. Let in: she is in. No answer at all (offline, a blip): open the page again,
           // whose boot asks the whole question afresh now that nothing of hers is on its way. Unless the pointer
           // already says she lost it (T106): only the note writes that, so with no answer she is told, not reloaded.
-            return ref.get({ source: 'server' }).then(function () { location.reload(); },
-              function (e) { if ((e && e.code === 'permission-denied') || stillHers === 'lost') { if (ref === hhRef) showAccessLost(); } else location.reload(); });
+            return ref.get({ source: 'server' }).then(function () { if (theirPage(u, ref)) location.reload(); },
+              function (e) { if (!theirPage(u, ref)) return;   // nor after the server's answer
+                if ((e && e.code === 'permission-denied') || stillHers === 'lost') { showAccessLost(u, ref); } else location.reload(); });
           });
         });
       })
@@ -4075,8 +4294,10 @@
     location.reload();
   }
   document.addEventListener('visibilitychange', function () { if (relistenDue && document.visibilityState === 'hidden') tryRelisten(); });
-  function showAccessLost() {
+  // `u` was refused by the family `ref`.
+  function showAccessLost(u, ref) {
     if (accessLostShown) return;
+    if (!theirPage(u, ref)) return;   // here, so that it holds for everyone who asks for the note
     // Deleting your own account also drops you from members, which fires this same snapshot. Telling
     // someone "you're no longer in this family" mid-deletion would be both alarming and wrong, so the
     // deletion flow owns the screen until it finishes.
@@ -4099,7 +4320,7 @@
        her out of the family, and its merge used to write the record back, under an account that no longer
        exists, where nothing ever removed it (Nov 2026). The rules allow both (users/{uid}: her own write).
        tools/chaos.js --self-test drives both on the real SDK: Olive deleting on one of two phones, and a removal. */
-    var lostRef = hhRef, u = auth.currentUser;
+    var lostRef = ref;
     try {
       if (u) {
         var pointer = { householdId: null };
@@ -4138,20 +4359,23 @@
       if (watchDone) stopWatch();
     } catch (e) {}
     var btn = document.getElementById('ll-al-btn');
-    if (btn) btn.onclick = function () { if (window.LL && typeof window.LL.signOut === 'function') window.LL.signOut(); else { try { location.reload(); } catch (e) {} } };
-    if (lostRef && u) offerOwnRecordDeletion(lostRef, u.uid);
+    if (btn) btn.onclick = function () { if (u && auth.currentUser && !sameAccount(u)) return endNote(null);   // somebody else is signed in: not theirs to sign out
+      if (window.LL && typeof window.LL.signOut === 'function') window.LL.signOut(); else { try { location.reload(); } catch (e) {} } };
+    if (lostRef && u) offerOwnRecordDeletion(lostRef, u, function () { endNote(null); });
   }
   /* The quiet second button on the note above. Shown only when she has records in that family and the
      rules let her reach them, so under the older rules it simply never appears. One confirm, the app's
      own, lifted over the note (it is 3000, the sheet 51); closeSheet() puts it back. */
-  function offerOwnRecordDeletion(ref, uid) {
+  function offerOwnRecordDeletion(ref, u, away) {
+    var uid = u.uid;
     hasOwnRecords(ref, uid).then(function (has) {
       var rec = document.getElementById('ll-al-rec'), row = document.getElementById('ll-al-rec-row');
-      if (has !== true || !rec || !row || typeof window.confirmSheet !== 'function') return;
+      if (has !== true || !rec || !row || typeof window.confirmSheet !== 'function' || !theirPage(u, ref)) return;
       row.removeAttribute('hidden');
       var busy = false;
       rec.onclick = function () {
         if (busy) return;
+        if (!theirPage(u, ref)) return away();   // the note was made for one person and one family: so is this button, at the tap
         // The question and the word after it are drawn on the page this note emptied, so her tap opens it again.
         // Nothing of the family comes back with it: render() draws nothing while this note is up.
         try { if (window.cubbyPageOpen) window.cubbyPageOpen(); } catch (e) {}
@@ -4162,14 +4386,17 @@
           cancelLabel: 'Keep',
           danger: true,
           onConfirm: function () {
+            if (!theirPage(u, ref)) return away();   // and at the answer
             busy = true;
             deleteOwnRecords(ref, uid).then(function () {
+              if (!theirPage(u, ref)) return;   // the page is somebody else's by now: nothing is said there
               row.setAttribute('hidden', '');
               noteOverNote('Your pregnancy records are deleted.');
               // Nothing left there for account deletion to find.
               try { db.collection('users').doc(uid).set({ formerHouseholdIds: firebase.firestore.FieldValue.arrayRemove(ref.id) }, { merge: true }); } catch (e) {}
             }, function (e) {
               console.warn('delete own records', e && e.code);
+              if (!theirPage(u, ref)) return;   // nor that it did not work
               noteOverNote(errText(e));
             }).then(function () { busy = false; });
           }
@@ -4347,7 +4574,7 @@
     // it belongs to; the stored copy goes once both are back in memory, where the next hide saves them again.
     // From then on it holds only what is still owed, and stays until the server has it.
     var outbox = null, watching = false;
-    claimOutbox(outboxKey(user.uid, hid), function () { outbox = readOutbox(user.uid, hid); takeUpOutbox(outbox); outboxBack(); });
+    claimOutbox(outboxKey(user.uid, hid), function (ob) { outbox = ob; takeUpOutbox(ob); outboxBack(); });
     function outboxBack() {
       if (outboxAt === null || replayEv || replayHold || !hhHydrated || !eventsIn) return;
       if (outbox && !replayLater) { outbox = null; saveOutbox(); }
@@ -4378,6 +4605,7 @@
       // mhealth), then strips it from the shared blob. Done once, by the phone whose move it is
       // (legacyJourneyMovedHere).
       maybeMigrateLegacyJourney();
+      maybeMigratePregPhotoBytes(); // it waited for this
       hideOverlay();
       render();
       try { if (typeof window.cubbyAppOpened === 'function') window.cubbyAppOpened(); } catch (e) {}
@@ -4503,6 +4731,7 @@
       hhFromCache = fromCache;
       hhOwnPending = !!snap.metadata.hasPendingWrites;
       askFamily();   // something may wait for the server, or for a write of this phone's own that has just landed
+      if (!fromCache) maybeMigratePregPhotoBytes(); // it waits for the server's copy
       letGoOfServerApp(snap);   // T101: what the server's household holds leaves the phone's record
       window.LL.live = !fromCache && navigator.onLine !== false;
       if (!fromCache) window.LL.liveAt = Date.now();
@@ -4824,11 +5053,12 @@
     // Kept-after-loss memories hit the local cache SYNCHRONOUSLY (the cloud write below is
     // debounced 350 ms, and "Keep my memories" followed by an immediate tab close must stick).
     // Guarded on the boot read so a pre-load persist can't stomp a cache we haven't applied yet.
-    if (pregArchiveLoaded) { var au = auth.currentUser; if (au) savePregArchiveCache(au.uid); }
+    if (pregArchiveLoaded) { savePregArchiveCache(holder()); keptPregPhotosChanged(); }
     if (applyingRemote) return; // don't echo remote-applied changes back
     if (pushTimer) clearTimeout(pushTimer);
     pushTimer = setTimeout(pushNow, 350);
-    saveOutbox();   // the changed areas are on this phone from the tap on, whatever becomes of the page
+    if (placeGone && hhRef && syncUid) claimAgain();   // the page went, and lives on: a change made now needs a place of its own again, and is kept there
+    else saveOutbox();   // the changed areas are on this phone from the tap on, whatever becomes of the page
   }
   /* Who sends what. A running nap or feed goes with every send. The timer and a page that hides (`go` is nothing) send the entries
      and her own documents; a changed area leaves only by way of askFamily. askFamily (`go` is a map) sends the areas it names, each as it
@@ -4836,6 +5066,8 @@
      knows only the last one sent (pregSeen). A sign-out (`go` is true) sends everything, at once. */
   async function pushNow(go) {
     var areasOnly = !!go && go !== true;
+    // Another account has just signed in over this one: nothing goes out in its name. It all still waits, so teardown keeps it (leaveFamily).
+    if (auth.currentUser && auth.currentUser.uid !== holder()) return;
     if (pushTimer && !areasOnly) { clearTimeout(pushTimer); pushTimer = null; }
     if (!hhRef) return;
     /* Never write the shared record before we have read it. Without this a phone that signed in
@@ -4935,11 +5167,13 @@
        Offline that answer never comes: a Log out stops waiting after 3 s and teardown forgets the family, so a
        journey tick or a reading saved with a family edit was never queued at all. Queued here, each sits in her
        mutation queue on this phone and lands when she is next online and signed in. Each skips what it already sent.
+       What she keeps goes first: the queue keeps its order, and a new pregnancy's empty health records replace the
+       ones it was copied from.
        The timer, a page that hides and a sign-out send them; askFamily's own sends do not (see above pushNow). */
     if (!areasOnly) {
+      syncPregArchive(uidNow); // kept memories and kept pregnancies -> her self-only users/{uid} doc
       syncPregJourney(uidNow); // owner-only; writes the journey to the owner-owned pregnancy doc (Item 7)
       syncMaternal(uidNow); // owner-only; writes her private categories to the protected mhealth docs
-      syncPregArchive(uidNow); // kept-after-loss memories -> her self-only users/{uid} doc
     }
     try {
       await Promise.all(writes);
@@ -4953,11 +5187,7 @@
       pushNow._fails = (pushNow._fails || 0) + 1;
       if (!pushNow._warnedAt || nowMs - pushNow._warnedAt > 120000) { // gentle: at most one toast per 2 min
         pushNow._warnedAt = nowMs;
-        try {
-          var code = String((e && e.code) || '');
-          if (window.cubbyTrack) window.cubbyTrack('save.failed', { error: denied ? 'permission_denied' : /unavailable/.test(code) ? 'unavailable' : /deadline/.test(code) ? 'deadline'
-            : /resource-exhausted/.test(code) ? 'quota' : /too large|exceeds/i.test(String(e && e.message)) ? 'too_large' : 'other', retries: Math.min(50, pushNow._fails - 1), offline: navigator.onLine === false ? 'yes' : 'no' });
-        } catch (e3) {}
+        saveFailed(e, pushNow._fails - 1);
         try {
           /* DESIGN.md §A7: the plain fact first, then the one thing that helps, to her, in her words.
              "Cubby wasn’t allowed to save that" spoke about Cubby in a rules engine's terms. */
@@ -5138,11 +5368,12 @@
   }
   // True: all that is owed is on this phone. False: it is not, and whoever counts on it must send at once.
   function saveOutbox() {
-    var u = auth.currentUser;
-    if (!u || !hhRef || !hhHydrated || outboxAt === null || deletingHere(u)) return false;
+    var uid = holder();
+    if (!uid || !hhRef || !hhHydrated || outboxAt === null || deletingHere({ uid: uid })) return false;
+    if (placeGone) return true;   // kept with the page's last word, in a place that may be another tab's by now
     try {
-      var ob = buildOutbox(), key = outboxKey(u.uid, hhRef.id) + outboxAt;
-      if (ob) localStorage.setItem(key, JSON.stringify(ob)); else localStorage.removeItem(key);
+      var ob = buildOutbox(), key = outboxKey(uid, hhRef.id) + outboxAt;
+      if (ob) { ob.from = outboxFrom; localStorage.setItem(key, JSON.stringify(ob)); } else localStorage.removeItem(key);
       outboxSaved = !!ob;
       return true;
     } catch (e) { return false; }
@@ -5157,34 +5388,66 @@
     try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i) || ''; if (k === key || k.indexOf(key + ':') === 0) all.push(k); } } catch (e) {}
     return all;
   }
-  function readOutbox(uidNow, hid) { return parseOutbox(outboxKey(uidNow, hid) + (outboxAt || '')); }
   function parseOutbox(key) {
     var ob = null;
     try { ob = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
     return ob && typeof ob === 'object' && ob.v === 1 ? ob : null;
   }
-  // The first free place is this tab's, for as long as it lives. A browser without locks, or one that does not answer, has one place.
+  // The first free place is this tab's, for as long as it lives; `done` gets what lies there to take up. A browser without locks, or one that does not answer, has one place.
   function claimOutbox(key, done) {
     var fam = hhRef, n = 1, settled = false;
-    function mine(at) {
+    function mine(at, ob) {
       if (settled || hhRef !== fam) return false;
-      settled = true; outboxAt = at; done();
+      settled = true; outboxAt = at; outboxFrom = Math.random().toString(36).slice(2) + Date.now().toString(36); done(ob);
       return true;
     }
-    if (!navigator.locks || !navigator.locks.request) { mine(''); return; }
-    setTimeout(function () { mine(''); }, 1000);
+    function alone() { mine('', parseOutbox(key)); }
+    if (!navigator.locks || !navigator.locks.request) { alone(); return; }
+    setTimeout(alone, 1000);
     (function next() {
       var at = n === 1 ? '' : ':' + n;
       navigator.locks.request(key + at, { ifAvailable: true }, function (lock) {
         if (!lock) { n++; next(); return undefined; }
-        return mine(at) ? new Promise(function (r) { letGoOutbox = r; }) : undefined;
-      }).catch(function () { mine(''); });
+        return new Promise(function (r) {
+          takeOnce(parseOutbox(key + at), key + at, function (yes) { if (mine(at, yes ? parseOutbox(key + at) : null)) letGoOutbox = r; else r(); });
+        });
+      }).catch(alone);
     })();
   }
-  // A page the browser kept and brings back gave its place away when it went: it claims one like a new tab, and takes up what lies there.
+  // A page the browser kept and brings back gave its place away when it went, and so did one that went and lives on: it claims one like a new tab, and takes up what lies there.
   function claimAgain() {
-    var uidNow = syncUid, hid = hhRef.id;
-    claimOutbox(outboxKey(uidNow, hid), function () { takeUpOutbox(readOutbox(uidNow, hid)); saveOutbox(); });
+    placeGone = false; letGoPlace(); outboxAt = null;
+    claimOutbox(outboxKey(syncUid, hhRef.id), function (ob) { takeUpOutbox(ob); saveOutbox(); });
+  }
+  function letGoPlace() {
+    Object.keys(lastLooks).forEach(function (k) { lastLooks[k](); });
+    if (letGoOutbox) { letGoOutbox(); letGoOutbox = null; }
+    Object.keys(takenFrom).forEach(function (from) { takenFrom[from](); }); takenFrom = {};
+  }
+  /* A copy is taken up by one tab. What one tab writes or clears away another can read a moment late, so a copy that can be read may have
+     been taken already, and nothing written beside it would be seen any sooner. The locks come in one order for all tabs: whoever takes a copy
+     up holds one named after the stay that left it, for as long as this page has its place. Held by another: the copy is left, and looked at
+     once more when that one lets go. No name (an older build's copy), no locks, no answer: it is taken up. Better sent twice than lost. */
+  function takeOnce(ob, k, done) {
+    var from = ob && ob.from, fam = hhRef, settled = false;
+    function end(yes) { if (!settled) { settled = true; done(yes && hhRef === fam); } }
+    if (!from || takenFrom[from] || !navigator.locks || !navigator.locks.request) { end(true); return; }
+    setTimeout(function () { end(true); }, 500);
+    navigator.locks.request('cubby-taken:' + from, { ifAvailable: true }, function (lock) {
+      if (!lock && !settled) lookAgain(k, from);
+      var held = lock && hhRef === fam ? new Promise(function (r) { takenFrom[from] = r; }) : undefined;
+      end(!!lock);
+      return held;
+    }).catch(function () { end(true); });
+  }
+  function lookAgain(k, from) {
+    var fam = hhRef;
+    navigator.locks.request('cubby-taken:' + from, {}, function () {
+      if (hhRef !== fam) return;
+      if (k !== outboxKey(syncUid, fam.id) + outboxAt) { watchOutbox(k); return; }
+      var ob = parseOutbox(k);   // its own place by now, and nothing of its own saved there yet
+      if (ob && ob.from === from) { takeUpOutbox(ob); saveOutbox(); }
+    }).catch(function () {});
   }
   /* Puts back what an outbox holds: by its first snapshots at the start, at once when they have been. Then the baselines
      reapplyPendingBlobEdits returns are not needed: nothing new came from the server, so this tab's own stand. */
@@ -5200,13 +5463,26 @@
     var fam = hhRef;
     if (!navigator.locks || !navigator.locks.request || outboxWatch[k] || k === outboxKey(syncUid, fam.id) + outboxAt) return;
     outboxWatch[k] = true;
-    navigator.locks.request(k, function () {
+    navigator.locks.request(k, {}, function () {
       delete outboxWatch[k];
-      if (hhRef !== fam || !hhHydrated || !eventsIn) return;
-      var ob = parseOutbox(k);
-      if (!ob) return;
-      try { localStorage.removeItem(k); } catch (e) {}
-      takeUpOutbox(ob); saveOutbox();
+      var ob = hhRef === fam && hhHydrated && eventsIn ? parseOutbox(k) : null;
+      if (!ob) return undefined;
+      return new Promise(function (r) {
+        takeOnce(ob, k, function (yes) {
+          if (!yes) { r(); return; }
+          takeUpOutbox(ob); saveOutbox();
+          // Cleared away a second later, or when this page goes: what was read may be a version older than the last, and clearing it now would lose that one unread.
+          var t = setTimeout(look, 1000);
+          function look() {
+            clearTimeout(t); delete lastLooks[k];
+            var last = parseOutbox(k), more = !!last && JSON.stringify(last) !== JSON.stringify(ob), here = hhRef === fam && outboxAt !== null;
+            if (more && here) { takeUpOutbox(last); saveOutbox(); }
+            if (!more || here) { try { localStorage.removeItem(k); } catch (e) {} }   // signed out meanwhile: what nobody has read stays
+            r();
+          }
+          lastLooks[k] = look;
+        });
+      });
     }).catch(function () { delete outboxWatch[k]; });
   }
   window.addEventListener('storage', function (e) {
@@ -5237,7 +5513,8 @@
   }
   function flushPendingPush() {
     leavingNow = true;
-    if (pushTimer) {
+    if (pushTimer && auth.currentUser && auth.currentUser.uid !== holder()) noteOwed(); // pushNow sends nothing just now: it is all kept, and goes on waiting
+    else if (pushTimer) {
       clearTimeout(pushTimer); pushTimer = null;
       // Issues every entry and blob write, and her journey, health and kept memories, before its first await (T95),
       // so all of them in this tick.
@@ -5247,11 +5524,17 @@
     saveOutbox();
   }
   function flushOnPageHide(win, doc) {
+    /* A page that goes hears two things, pagehide and hidden, in an order that depends on the browser (one that was hidden already hears only the
+       first), and saves at each. Its place is free for another tab, even if the browser keeps this page, but only after the last of the two:
+       what it saved later would lie in a place that is not its own any more. A browser that kept the page and never said hidden would keep its
+       place taken too: every Safari that has locks (15.4 on) says it on leaving, and so does Chrome. */
+    var going = false;
+    function gone() { var had = !!letGoOutbox; letGoPlace(); placeGone = placeGone || had; }
     // Capture, so it runs before Firestore's own pagehide handler queues its shutdown behind these writes.
-    win.addEventListener('pagehide', function () { flushPendingPush(); if (letGoOutbox) letGoOutbox(); }, true);   // its place is free for another tab, even if the browser keeps this page
-    win.addEventListener('pageshow', function (e) { if (e.persisted && hhRef && syncUid && outboxAt !== null) claimAgain(); });
+    win.addEventListener('pagehide', function () { going = true; flushPendingPush(); if (doc.visibilityState === 'hidden') gone(); }, true);
+    win.addEventListener('pageshow', function (e) { going = false; if (e.persisted && hhRef && syncUid && outboxAt !== null) claimAgain(); });
     doc.addEventListener('visibilitychange', function () {
-      if (doc.visibilityState === 'hidden') flushPendingPush();
+      if (doc.visibilityState === 'hidden') { flushPendingPush(); if (going) gone(); }
       else { // alive again: only an area still owed stays in it, and an ask the freeze may have cut off is not waited for
         leavingNow = false; if (outboxSaved) saveOutbox();
         if (asking) { askTurn++; asking = false; }
@@ -5322,6 +5605,19 @@
     if ((!p || !p.ownerUid) && pregAnsweredFor !== hhRef) return false; // none here yet: see pregAnsweredFor
     return matLoaded && matOwner === u.uid;
   };
+  /* May she start one? Asked with another member's on the screen, where matReady does not look at hers. True: none of hers
+     is there, and the server has said so. False: it has not answered yet; or this phone holds one, and cannot hear now
+     whether it has been closed. 'hers': there is one. It is on the screen now, and nothing is written over it. */
+  window.LL.pregMayStart = function () {
+    var u = auth.currentUser, p = state.pregnancy, it = pregOwnSaid;
+    if (!u || !hhRef || !p || !p.ownerUid || p.ownerUid === 'local' || p.ownerUid === u.uid) return true;
+    if (pregAnsweredFor !== hhRef) return false;
+    if (!it.doc.exists) return true;
+    if (navigator.onLine === false || (it.live && it.doc.metadata.fromCache)) return false;
+    clearPregJourneyState(); pregOwner = u.uid; // the other one is let go of first, so nothing of it stays in hers
+    applyPregJourney(u.uid, it.doc.data());
+    return 'hers';
+  };
   window.LL.matCanRead = function (cat) {
     var u = auth.currentUser, p = state.pregnancy;
     if (!u || !p) return true;
@@ -5347,14 +5643,19 @@
     // Her record not answered by the server yet (see matLoaded): this whole write would replace it. A claim just
     // made starts her own read here, and the next tap is answered.
     if (!matLoaded || matOwner !== u.uid) { ensureMaternalListeners(u.uid); return false; }
-    matListsFor(p); matShared[cat] = (uids || []).slice();
+    matListsFor(p);
+    var next = (uids || []).slice(), was = matListOf(p, cat);
+    if (owes(p, cat)) { matShared[cat] = next; syncPregJourney(u.uid); return syncMaternal(u.uid); } // a start says its whole list
+    syncPregJourney(u.uid); syncMaternal(u.uid); // what she has logged goes first, or the answer to this tap would put the older record over it
     var data = {}; MAT_CATS[cat].forEach(function (k) { if (p[k] !== undefined) data[k] = p[k]; });
-    matSent(cat, p, data, matShared[cat]);
-    try {
-      await hhRef.collection('mhealth').doc(u.uid).collection('cat').doc(cat)
-        .set({ ownerUid: u.uid, category: cat, data: data, sharedWith: matShared[cat], updatedAt: window.LL.serverTimestamp() });
-      return true;
-    } catch (e) { console.warn('matSetShared', e); return false; }
+    var there = knownMat[cat] !== undefined, step = db.batch(), sent = [];
+    matShared[cat] = next;
+    if (listChange(was, next, function (change) {
+      if (there) step.update(hhRef.collection('mhealth').doc(u.uid).collection('cat').doc(cat), { sharedWith: change, updatedAt: window.LL.serverTimestamp() });
+      else sent.push(firstOfSection(u.uid, cat, { sharedWith: change }));
+    }) === 0) return true;
+    if (there) { matSent(cat, p, data, next); sent.push(step.commit()); }
+    try { await Promise.all(sent); return true; } catch (e) { console.warn('matSetShared', e); return false; }
   };
   // Owner removes all her private category docs (called when a pregnancy is removed entirely).
   window.LL.matClear = async function () {
@@ -5363,7 +5664,7 @@
     if (owner !== u.uid) return; // only the owner clears her own
     var base = hhRef.collection('mhealth').doc(u.uid).collection('cat');
     try { await Promise.all(Object.keys(MAT_CATS).map(function (c) { return base.doc(c).delete(); })); } catch (e) {}
-    knownMat = {}; matShared = {};
+    if (!state.pregnancy) { knownMat = {}; matShared = {}; } // the server's answer can come hours later: a new one may be here
   };
 
   /* ---------- pregnancy-journey sharing API (Item 7; consumed by index.html) ---------- */
@@ -5397,16 +5698,14 @@
     if (!owned && window.LL.role !== 'owner') return false; // unassigned: only the household owner may claim
     if (!owned) { p.ownerUid = u.uid; pregOwner = u.uid; }   // claim (household owner only)
     matListsFor(p); // before the next line makes it known
-    pregShared = (uids || []).slice(); pregSharedFor = p;
-    var data = pregJourneyData(p);
-    knownPregJourney = stableStringify([data, pregShared]);
-    pregSeen = { p: p, sig: stableStringify([ing().blob(plainCopy(data)), pregShared]) };
-    knownPrecon = stableStringify(data.precon || []);
-    try {
-      await hhRef.collection('pregnancy').doc(u.uid)
-        .set({ ownerUid: u.uid, data: data, sharedWith: pregShared, updatedAt: window.LL.serverTimestamp() });
-      return true;
-    } catch (e) { console.warn('pregSetShared', e); return false; }
+    var next = (uids || []).slice(), was = pregListOf(p), start = owes(p, 'journey');
+    if (!start) syncPregJourney(u.uid); // what she has logged goes first: see matSetShared
+    pregShared = next; pregSharedFor = p;
+    if (start) return syncPregJourney(u.uid); // a start says its whole list
+    var ref = hhRef.collection('pregnancy').doc(u.uid), step = db.batch();
+    if (listChange(was, next, function (change) { step.update(ref, { sharedWith: change, updatedAt: window.LL.serverTimestamp() }); }) === 0) return true;
+    pregSeen = { p: p, sig: stableStringify([ing().blob(plainCopy(pregJourneyData(p))), next]) };
+    try { await step.commit(); return true; } catch (e) { console.warn('pregSetShared', e); return false; }
   };
   // Owner removes her journey doc (called when a pregnancy is closed). Also clears mhealth.
   window.LL.pregClear = async function () {
@@ -5419,7 +5718,7 @@
     var health = window.LL.matClear(), journey = hhRef.collection('pregnancy').doc(u.uid).delete().catch(function () {});
     try { await health; } catch (e) {}
     await journey;
-    pregShared = []; knownPregJourney = null; knownPrecon = null; pregOwner = null;
+    if (!state.pregnancy) { pregShared = []; knownPregJourney = null; knownPrecon = null; pregOwner = null; } // see matClear
   };
 
   /* ---------- account deletion (App Store 5.1.1(v)) ---------- */
@@ -5524,13 +5823,16 @@
     if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; }
     try { dropFamilyFromMemory(); } catch (e) {}
   }
-  // The entries pushNow would have written (its own diff), marked owed so buildOutbox carries them, then saved.
+  // The entries pushNow would have written (its own diff), marked owed so buildOutbox carries them.
+  function noteOwed() {
+    var cur = {};
+    (state.events || []).forEach(function (e) { cur[e.id] = e; });
+    Object.keys(cur).forEach(function (id) { if (knownEvents[id] !== JSON.stringify(stripMeta(cur[id]))) noteEvWrite(id, knownEvents[id]); });
+    Object.keys(knownEvents).forEach(function (id) { if (!cur[id]) noteEvWrite(id, knownEvents[id]); });
+  }
   function saveOwedFor(uid) {
     try {
-      var cur = {};
-      (state.events || []).forEach(function (e) { cur[e.id] = e; });
-      Object.keys(cur).forEach(function (id) { if (knownEvents[id] !== JSON.stringify(stripMeta(cur[id]))) noteEvWrite(id, knownEvents[id]); });
-      Object.keys(knownEvents).forEach(function (id) { if (!cur[id]) noteEvWrite(id, knownEvents[id]); });
+      noteOwed();
       leavingNow = true;
       var ob = buildOutbox();
       if (ob) localStorage.setItem(outboxKey(uid, hhRef.id) + (outboxAt || ''), JSON.stringify(ob));
@@ -5856,47 +6158,76 @@
     } catch (e) { return 0; }
   }
 
+  /* Every save says how it went (05). { status: 'saved' } the server holds it. 'pending': this phone's Firestore
+     queue holds it (persistence is on, so it survives a reload for the same account and is sent when she is back).
+     'failed' (with a reason): it is nowhere but this page's memory, and a caller must keep its draft. 'stale': the
+     account or family changed while it was out, so nothing about it may touch the screen that is up now.
+     A pregnancy photo has ONE home, her gated subcollection. A refused write there is a failed save, never a write
+     to the circle's /photos: a migration can move bytes later, but it cannot take back who saw them meanwhile. */
+  var PHOTO_WAIT_MS = 8000;
   PhotoStore.set = async function (id, dataUrl, opts) {
-    PhotoStore.map[id] = dataUrl;
-    if (!photosRef) return;
+    var preg = !!(opts && opts.preg);
+    var uidNow = holder() || null;   // whose page this is, and whose photo
+    if (!photosRef || !hhRef) {
+      PhotoStore.map[id] = dataUrl;
+      // No sheet can be waiting on this: a baby comes into memory only with an attached family's record, and a sign-out empties both.
+      return localE2E ? { status: 'saved' } : { status: 'failed', reason: 'no-family' };
+    }
+    // Another account has just signed in over this one, or she has just been signed out in another tab, and this page has not
+    // let go yet. Nothing is sent in another's name or in nobody's. Said at once, so what goes with the photo is still kept as hers.
+    if (!auth.currentUser || auth.currentUser.uid !== uidNow) return { status: 'failed', reason: 'signed-in-over' };
     // Firestore rejects docs over 1 MiB; that write used to fail with only a console.warn while
-    // the UI showed success. Pre-check and say so — the photo still works on this device.
+    // the UI showed success. Pre-check and say so.
     if (dataUrl && dataUrl.length > 990000) {
       console.warn('photo too large to sync', id, dataUrl.length);
-      try { window.toast && window.toast('That photo is too big to sync — it stays on this device.'); } catch (e) {}
-      return;
+      return { status: 'failed', reason: 'too-large' };
     }
-    var uidNow = (auth.currentUser && auth.currentUser.uid) || null;
+    var famAt = hhRef.path;
+    var stale = function () { return !hhRef || hhRef.path !== famAt || (holder() || null) !== uidNow; };
+    // Resolves 'saved' when the server has it, 'pending' when it is queued on a phone whose queue survives a reload:
+    // with no connection as soon as the phone's own store gives it back (it is written down, so Cubby may close),
+    // else after PHOTO_WAIT_MS. A refusal rejects.
+    var write = function (ref, doc) {
+      return new Promise(function (resolve, reject) {
+        var done = false;
+        var t = setTimeout(function () {
+          if (done) return; done = true;
+          resolve(window.LL && window.LL.fsPersist ? 'pending' : 'unconfirmed');
+        }, PHOTO_WAIT_MS);
+        ref.set(doc).then(function () { if (done) return; done = true; clearTimeout(t); resolve('saved'); },
+          function (e) { if (done) { console.warn('photo set (late)', e); return; } done = true; clearTimeout(t); reject(e); });
+        if (navigator.onLine === false && window.LL.fsPersist) ref.get({ source: 'cache' }).then(function (s) {
+          if (done || !s.exists) return; done = true; clearTimeout(t); resolve('pending');
+        }, function () {});
+      });
+    };
     // Pregnancy-private bytes (bump photos, scan moments, journey cards) NEVER go to the
     // circle-visible /photos collection: they live under the owner-gated journey doc, so the
     // rules give the bytes the exact visibility the metadata already has (owner + sharedWith).
-    if (opts && opts.preg) {
+    if (preg) {
       var p = state.pregnancy;
       var powner = (p && p.ownerUid && p.ownerUid !== 'local') ? p.ownerUid : uidNow;
-      if (!uidNow || powner !== uidNow) return; // not her journey: metadata won't sync either; bytes stay on this device
-      PhotoStore.privIds[id] = 1; ownPregPhotoIds[id] = 1;
-      try { await hhRef.collection('pregnancy').doc(uidNow).collection('photos').doc(String(id)).set({ data: dataUrl, authorId: uidNow }); }
+      if (!uidNow || powner !== uidNow) return { status: 'failed', reason: 'not-owner' }; // not her journey: it never leaves memory
+      var how;
+      try { how = await write(hhRef.collection('pregnancy').doc(uidNow).collection('photos').doc(String(id)), { data: dataUrl, authorId: uidNow }); }
       catch (e) {
-        delete PhotoStore.privIds[id]; delete ownPregPhotoIds[id];
-        // DEPLOY-ORDER SAFETY: the app can reach phones before the founder publishes the
-        // updated rules, and in that window the gated path is denied. A mother's scan photo
-        // must never be lost to that ordering — fall back to the legacy circle write (the
-        // status quo before this build); the owner-device migration relocates it into the
-        // gated subcollection the moment the new rules are live. Any other failure keeps
-        // the honest "safe on this device" toast.
-        if (e && e.code === 'permission-denied') {
-          try { await photosRef.doc(String(id)).set({ data: dataUrl, authorId: uidNow }); return; }
-          catch (e3) { console.warn('preg photo fallback', e3); }
-        }
+        if (stale()) return { status: 'stale' };
         console.warn('preg photo set', e);
-        try { window.toast && window.toast('That photo didn’t sync just now — it’s safe on this device.'); } catch (e2) {}
+        return { status: 'failed', reason: (e && e.code) || 'error', code: (e && e.code) || '' };
       }
-      return;
+      if (stale()) return { status: 'stale' };
+      if (how === 'unconfirmed') return { status: 'failed', reason: 'unconfirmed' };
+      PhotoStore.map[id] = dataUrl; PhotoStore.privIds[id] = 1; ownPregPhotoIds[id] = 1;
+      return { status: how };
     }
-    try { await photosRef.doc(String(id)).set({ data: dataUrl, authorId: uidNow }); }
-    catch (e) {
+    PhotoStore.map[id] = dataUrl;
+    try {
+      var how2 = await write(photosRef.doc(String(id)), { data: dataUrl, authorId: uidNow });
+      if (stale()) return { status: 'stale' };
+      return how2 === 'unconfirmed' ? { status: 'failed', reason: 'unconfirmed' } : { status: how2 };
+    } catch (e) {
       console.warn('photo set', e);
-      try { window.toast && window.toast('That photo didn’t sync just now — it’s safe on this device.'); } catch (e2) {}
+      return stale() ? { status: 'stale' } : { status: 'failed', reason: (e && e.code) || 'error', code: (e && e.code) || '' };
     }
   };
   PhotoStore.del = async function (id) {
@@ -6943,6 +7274,9 @@
         if (navigator.share) { navigator.share({ title: subject, text: bodyTxt }).catch(function () {}); return; }
         window.location.href = mailto;
       };
+      // The form above clears, and on a phone this button is below the fold: it read as "nothing happened"
+      // (customer test, 29 Dec 2026). Bring the answer to her.
+      try { (eb || msg).scrollIntoView({ block: 'center' }); } catch (e) {}
       btn.textContent = 'Create invite'; btn.disabled = false;
       document.getElementById('llInvName').value = ''; document.getElementById('llInvEmail').value = '';
     }

@@ -410,7 +410,7 @@ async function sectionBCD(idx) {
     await page.evaluate(() => { window.LL.hhUid = 'uA'; window.LL.hhBooted = (window.LL.hhBooted || 0) + 1; addEvent({ type: 'diaper', kind: 'wet', time: Date.now() }); render(); });
     await sleep(750);
     const c5 = await sets();
-    ok('C5 a household booted for uA while uMum is signed in: no family is written', !c5.some((x) => /^(ok|quiet)$/.test(parse(x.json).state)), c5.map((x) => parse(x.json).state + ':' + x.mark));
+    ok('C5 the page is uA\'s (her household, her entry) while uMum is signed in: no family is written', !c5.some((x) => /^(ok|quiet)$/.test(parse(x.json).state)), c5.map((x) => parse(x.json).state + ':' + x.mark));
     await reset();
     await page.evaluate(() => { window.LL.hhUid = 'uMum'; addEvent({ type: 'feed', method: 'bottle', amount: 80, time: Date.now() }); render(); });
     await sleep(750);
