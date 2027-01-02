@@ -663,6 +663,8 @@
   /* ---------- CSS: tokens from the app, so night follows the app ---------- */
   var CSS = ''
     + '#obStory{position:fixed;inset:0;z-index:45;background:var(--bg);color:var(--ink);font-family:var(--font-body);display:flex;justify-content:center;overflow:hidden;--obs-w:min(100vw,480px);--obs-it:env(safe-area-inset-top,0px);--obs-ib:env(safe-area-inset-bottom,0px);--obs-sp:clamp(64px,calc(65.7vh - 270px - var(--obs-it) - var(--obs-ib)),304px);}'
+    + '#obStory.kb{inset:auto 0 auto 0;top:var(--obs-top,0px);height:var(--obs-h,100%);--obs-ib:0px;--obs-sp:12px;overflow:visible;}'
+    + '#obStory.kb::before{content:"";position:absolute;inset:-100vh -100vw;background:var(--bg);z-index:-1;}'
     + '@supports (height:100dvh){#obStory{--obs-sp:clamp(64px,calc(65.7dvh - 270px - var(--obs-it) - var(--obs-ib)),304px);}}'
     /* The status bar and the home bar take from the scene, not from the words: without that, "Something else" on the first
        step lay wholly below the edge on every iPhone with a home bar. That step has the most to say, so its scene gives a little more. */
@@ -734,6 +736,43 @@
     + '@media (max-width:360px){#obStory .obs-top{flex-wrap:wrap;row-gap:8px;}#obStory .obs-bar{min-width:calc(100% - 96px);}#obStory .obs-rep{order:9;}#obStory .obs-panel{padding-left:18px;padding-right:18px;}#obStory .obs-scroll{margin:0 -18px;padding:0 18px 8px;}#obStory h1{font-size:var(--fs-stat);margin:12px 0 6px;}#obStory .obs-sub{font-size:var(--fs-lead);}#obStory .obs-pri{padding:15px;font-size:var(--fs-input);}#obStory .obs-choice{padding:13px 15px;}}'
     + '@media (max-height:700px){#obStory .obs-choice{padding:10px 16px;}#obStory .obs-stack{gap:8px;}#obStory h1{margin-top:8px;}#obStory .obs-sub{margin-bottom:12px;}#obStory .obs-foot button{padding:6px;}#obStory .obs-in{padding:13px 14px;margin-bottom:14px;}#obStory .obs-chip.tall{padding:16px 10px;}}';
 
+  /* ---------- the keyboard ---------- */
+  /* iOS lays the keyboard over the page and scrolls the page to show the field, so the Continue under one name
+     field sat beneath the keyboard and its accessory bar (26 Dec 2026, real first open in the wrapper). The story
+     follows the VISUAL viewport while a keyboard is up: top at its offset, as tall as it is, so its own bottom
+     (the Continue) rides on top of the keyboard however the page was scrolled. Under 80px short is browser
+     chrome, not a keyboard, and a zoomed-in page (height times scale) is not one either. */
+  function kbInset(fullH, vvH) { var k = Math.round(fullH - vvH); return k >= 80 ? k : 0; }
+  /* window.innerHeight is no reference: when iOS scrolls the page to a field low on the step it shrinks innerHeight
+     by the scroll (778 -> 465 on "who are you", seen in the wrapper), and the keyboard then looked 49px tall. The
+     reference is the visual viewport as it was the last time no field of the story had focus: the page with no
+     keyboard, however tall Safari's own bars make it just then. It stands still while a field has focus, and it
+     ignores a size more than 120px short of it with no field focused (a keyboard on its way down, caught half way;
+     a page truly that much shorter makes the story follow the visual viewport, which is right too). */
+  var kbFull = 0, kbW = 0, kbWatching = false;
+  function kbApply() {
+    var r = document.getElementById('obStory'), vv = window.visualViewport; if (!r || !vv) return;
+    var cur = vv.height * (vv.scale || 1);   // pinch-zoom shrinks the height too: times the zoom it is the page again
+    var a = document.activeElement, typing = !!(a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && r.contains(a));
+    if (window.innerWidth !== kbW) { kbW = window.innerWidth; kbFull = 0; }
+    if (!kbFull) kbFull = Math.max(cur, window.innerHeight);
+    else if (!typing && cur > kbFull - 120) kbFull = cur;   // not while a keyboard is still leaving: no browser bar is 120px tall
+    var k = kbInset(kbFull, cur);
+    if (k) { r.style.setProperty('--obs-top', Math.round(vv.offsetTop) + 'px'); r.style.setProperty('--obs-h', Math.round(vv.height) + 'px'); }
+    else { r.style.removeProperty('--obs-top'); r.style.removeProperty('--obs-h'); }
+    r.classList.toggle('kb', k > 0);
+    /* the picture's room above the heading is given up while the keyboard is up, and the field being typed in is kept in view */
+    var sc = r.querySelector('.obs-panel:not(.gone) .obs-scroll');
+    if (k && a && sc && sc.contains(a)) setTimeout(function () {
+      var ar = a.getBoundingClientRect(), cr = sc.getBoundingClientRect();
+      if (ar.top < cr.top + 8) sc.scrollTop += ar.top - cr.top - 24; else if (ar.bottom > cr.bottom - 8) sc.scrollTop += ar.bottom - cr.bottom + 24;
+    }, 80);
+  }
+  function kbWatch() {
+    var vv = window.visualViewport; if (kbWatching || !vv) return; kbWatching = true;
+    vv.addEventListener('resize', kbApply); vv.addEventListener('scroll', kbApply);
+  }
+
   /* ---------- the shell ---------- */
   function mount() {
     if (!document.getElementById('obsCss')) { var st = document.createElement('style'); st.id = 'obsCss'; st.textContent = CSS; document.head.appendChild(st); }
@@ -742,7 +781,7 @@
       root = document.createElement('div'); root.id = 'obStory';
       root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Welcome to Cubby');
       root.innerHTML = '<div class="obs-frame"><div class="obs-veil" aria-hidden="true"></div></div>';
-      document.body.appendChild(root);
+      document.body.appendChild(root); kbWatch(); kbApply();
       root.addEventListener('click', onClick);
       root.addEventListener('input', function (e) { if (e.target && e.target.hasAttribute('data-obs-name')) ctx.d.babies[+e.target.getAttribute('data-obs-name')] = e.target.value; if (e.target && e.target.id === 'obsMe') ctx.d.me = e.target.value; if (e.target && e.target.id === 'obsRelOther') ctx.d.relText = e.target.value; });
     }

@@ -16,7 +16,7 @@
  *   node tools/gates.js              tree gates: everything that can be judged from this checkout
  *   node tools/gates.js --live       also check production (third-party trackers, shipped claims)
  *   node tools/gates.js --emulator   also run the Firestore rules suites (needs java + firebase-tools)
- *   node tools/gates.js --emulator-only   only the Firestore suites (what CI's emulator-shard legs run, 6 ways)
+ *   node tools/gates.js --emulator-only   only the Firestore suites (what CI's emulator-shard legs run, 8 ways)
  *   node tools/gates.js --all
  *   --only=<name> filters the emulator tier too, so --emulator --only=household-guard runs one suite.
  *   --mutants          every mutation pass (nightly, and every CI job while plan item 14 is held there). Without
@@ -191,6 +191,7 @@ const TREE = [
      which lexes the scripts, and check 13 runs the real call sites. It ratchets the cards the modules
      still write themselves and the other ask looks, so none can grow. */
   { name: 'ask-card',       cmd: ['node', 'tools/ask_card_check.js', '--self-test'] },
+  { name: 'ask-urgent-words', cmd: ['node', 'tools/ask_urgent_words_check.js'] },
   /* The fourth component, the chip rail (chip, chipRow): the Health log sheets' rails, one of which carried a
      doctor's id, written by any member of the circle, inside an onclick string. Escaping, actions as values,
      the class, the icon, the rail, two goldens, purity, the four sheets, exact ratchets on the hand-written

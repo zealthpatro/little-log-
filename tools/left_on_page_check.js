@@ -75,6 +75,8 @@ stays('cubby-extras.js', 'the app\'s own art and styles, the same for everyone',
 stays('cubby-extras.js', 'kept under an account id: whose bear is being given just now', 'claiming');
 stays('landing.js', 'the sign-in screen\'s own styles and its moving words', 'st acTimer');
 stays('teach-ui.js', 'the app\'s own words for each hint, the same for everyone', '_labelMap _akaList');
+stays('onboard-story.js', 'about the phone\'s screen and width (the page height with no keyboard at this width), not a person', 'kbFull kbW');
+stays('onboard-story.js', 'about the phone\'s keyboard, not a person: whether the visual-viewport listeners are on, and they act on whichever story is mounted', 'kbWatching');
 stays('onboard-story.js', 'the app\'s own step lists, the same for everyone; a moment rewrites only its own empty slot (PATHS.moment = [])', 'PATHS');
 stays('voice-log.js', 'the parser, handed out once for the tests', 'window.__parseVoice');
 stays('firebase-init.js', 'Firebase\'s own sign-in object', 'auth');
