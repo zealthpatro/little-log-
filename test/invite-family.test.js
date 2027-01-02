@@ -213,6 +213,7 @@ async function until(fn, ms) {
   };
   const familyClose = (page) => page.evaluate(() => { try { document.getElementById('llModalOv').remove(); } catch (e) {} });
   // Invite through the real form, exactly as an owner does (submitInvite). owner: tick "Co-owner".
+  let lastShare = null;
   const uiInvite = async (page, email, name, owner) => {
     if (!(await familyOpen(page))) return 'no family sheet';
     await page.evaluate((email, name, owner) => {
@@ -222,6 +223,9 @@ async function until(fn, ms) {
       document.getElementById('llInvBtn').click();
     }, email, name, !!owner);
     const m = await until(() => page.evaluate(() => { const el = document.getElementById('llInvMsg'); return el && el.innerText.trim() ? el.innerText.trim() : ''; }), 12000);
+    // Where the share button is once the invite is ready: on screen, or below the fold where nobody looks.
+    lastShare = await page.evaluate(() => { const b = document.getElementById('llInvShareBtn'); if (!b) return null; const r = b.getBoundingClientRect();
+      return { top: Math.round(r.top), bottom: Math.round(r.bottom), screen: innerHeight, onScreen: r.top >= 0 && r.bottom <= innerHeight }; });
     await familyClose(page);
     return m || '';
   };
@@ -345,6 +349,7 @@ async function until(fn, ms) {
     console.log('\n1. Bea holds Nina\'s address first; Olive invites Nina anyway');
     const cm = await uiInvite(Cl, 'nina@fam.test', 'Nina');
     ok('Cleo invites Nina, first of the three', /Invite ready/.test(cm), cm);
+    ok('and the share button is brought on screen, not left below the fold', !!lastShare && lastShare.onScreen, lastShare);
     await sleep(400);
     ok('Bea\'s older build writes the address-keyed invite to Nina, holding that slot', (await legacyInviteAs(B, 'nina@fam.test', 'Auntie')) === 'ok');
     await sleep(400);

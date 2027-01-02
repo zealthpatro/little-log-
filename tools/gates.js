@@ -305,6 +305,8 @@ const TREE = [
   { name: 'quick-minweek',   cmd: ['node', 'tools/quick_minweek_check.js', 'url'] },
   { name: 'preg-bp-row',     cmd: ['node', 'tools/preg_bp_row_check.js', 'url'] },
   { name: 'cycle-median',    cmd: ['node', 'tools/cycle_median_check.js', 'url'] },
+  /* Customer test, 29 Dec 2026: the feed sheet says which side was last (and home carries it). */
+  { name: 'first-ten',       cmd: ['node', 'tools/first_ten_minutes_check.js', 'url'] },
   { name: 'preg-weeks-cal',  cmd: ['node', 'tools/preg_weeks_cal_check.js', 'url'] },
   { name: 'preg-fruit',      cmd: ['node', 'tools/preg_fruit_check.js', 'url'] },   // every week has its painting within budget, none precached; none after a loss, kept memories in words
   /* Words a parent reads: "an apple" not "a apple" on every size surface, the .ics included; the memory
@@ -346,6 +348,7 @@ const TREE = [
   { name: 'pump-stash',      cmd: ['node', 'tools/pump_stash_check.js', 'url'] },
   { name: 'solids',          cmd: ['node', 'tools/solids_structured_check.js', 'url'] },
   { name: 'csv-import',      cmd: ['node', 'tools/csv_import_check.js', 'url'] },
+  { name: 'csv-import-jan1', cmd: ['node', 'tools/csv_import_check.js', 'url', '--on=2026-01-01'] },   // the same on a New Year's Day, when yesterday is last year's
   { name: 'manifest-shots',  cmd: ['node', 'tools/manifest_shots_check.js', 'url'] },
   { name: 'precon-shared',   cmd: ['node', 'tools/precon_shared_check.js', 'url'] },
   { name: 'preg-proof',      cmd: ['node', 'tools/preg_proof_line_check.js', 'url'] },
@@ -637,6 +640,7 @@ TREE.push(
   { name: 'shard',          cmd: ['node', 'tools/shard.js', '--self-test'] },
   /* Every browser gate finds Chrome through CHROME_PATH, so it runs on CI's Linux as on the Mac (item 4). */
   { name: 'chrome-path',    cmd: ['node', 'tools/chrome_path_check.js', '--self-test'] },
+  { name: 'try-gates',      cmd: ['node', 'tools/try_gates.js', '--self-test'] },
   /* A real push from a LINKED worktree leaves the shared repository byte-identical (no gate inherits GIT_DIR). */
   { name: 'prepush-worktree', cmd: ['node', 'test/prepush-worktree.test.js'] },
   /* The nightly bug-bash's verdict, board line and open-findings ledger, over synthetic nights in a temp dir. */
@@ -794,6 +798,7 @@ const EMU_GATES = [
   { name: 'join-offline', self: ['node', 'test/join-offline.test.js'] },             // Join the family offline: the card, not an endless loader, and the join still lands
   { name: 'onboard-story-emu', self: ['node', 'test/onboard-story-emulator.test.js'] },   // the first open signed in for real: sign-in, first log, invite join by field path (seen red on a whole-field memberInfo overwrite)
   { name: 'blob-sync', self: ['node', 'test/blob-sync.test.js'] },       // two phones keep every blob edit: lost update, legacy pregnancy, undefined (real rules)
+  { name: 'preg-which-emu', self: ['node', 'test/preg-which-emulator.test.js'] }, // signed in, after a reload: her week markers, her visits and an early tile are still this pregnancy's (the id is never saved)
   { name: 'quick-close-emu', self: ['node', 'test/quick-close-emulator.test.js'] }, // a reload 40 ms after logging keeps the entry, and after correcting an unanswered one keeps the correction (real rules, real IndexedDB)
   { name: 'local-author-sync-emu', self: ['node', 'test/local-author-sync-emulator.test.js'] }, // an entry authored local still syncs; an owner's edit keeps the caregiver as author (real rules)
   { name: 'preg-photo-private-emu', self: ['node', 'test/preg-photo-private-emulator.test.js'] }, // 05: a pregnancy photo is saved privately or not at all: a refused write, a photo too big, no connection then a reload, an account switch mid-save, and an older build's circle copy each leave nothing in the circle's photos at any moment, link nothing that did not save, and keep the draft (real client, real rules)
