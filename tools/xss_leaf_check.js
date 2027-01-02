@@ -352,18 +352,21 @@ function cutFn(src, header) {
 }
 function matHarness() {
   const a = STORE_SRC.indexOf('var MAT_CATS = {'), b = STORE_SRC.indexOf('var MAT_PRIVATE_KEYS');
+  // How a field of hers comes in (fieldsOf, seenSig, takenIn): on a partner's phone, so what comes in stands as it is.
+  const c = STORE_SRC.indexOf('  /* TWO PHONES, ONE RECORD OF HERS.'), d = STORE_SRC.indexOf("  // Fold a category doc's data back");
   const need = {
     cats: a >= 0 && b > a ? STORE_SRC.slice(a, b) : null,
     pass: (STORE_SRC.match(/^\s*var PASS = \{[^\n]*\};$/m) || [null])[0],
     ing: cutFn(STORE_SRC, 'function ing()'),
     stableStringify: cutFn(STORE_SRC, 'function stableStringify(o)'),
+    fields: c >= 0 && d > c ? STORE_SRC.slice(c, d) : null,
     applyMatDoc: cutFn(STORE_SRC, 'function applyMatDoc(cat, d, its)'),
   };
   const missing = Object.keys(need).filter((k) => !need[k]);
   if (missing.length) return { missing };
   const cats = new Function(need.cats + '\nreturn MAT_CATS;')();
-  const src = 'var matShared = {}, knownMat = {}, matSeen = {}, matLoaded = false;\nfunction justBegun() { return false; }\n' + need.pass + '\n' + need.ing + '\n' + need.cats + '\n' + need.stableStringify + '\n'
-    + need.applyMatDoc + '\nreturn { apply: applyMatDoc, cats: MAT_CATS, known: function () { return knownMat; } };';
+  const src = 'var matShared = {}, knownMat = {}, matSeen = {}, matLoaded = false, matOwner = \'hers\', matBare = null, auth = { currentUser: { uid: \'his\' } };\nfunction justBegun() { return false; }\n' + need.pass + '\n' + need.ing + '\n' + need.cats + '\n' + need.stableStringify + '\n'
+    + need.fields + '\n' + need.applyMatDoc + '\nreturn { apply: applyMatDoc, cats: MAT_CATS, known: function () { return knownMat; } };';
   return { src, cats, missing };
 }
 const MAT = matHarness();

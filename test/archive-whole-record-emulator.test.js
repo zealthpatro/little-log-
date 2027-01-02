@@ -232,8 +232,10 @@ const ONLY = (process.env.KEPT_ONLY || '').split(',').filter(Boolean), SLOWER = 
       if (/^users\//.test(at) && JSON.stringify(w).includes('pregnancyArchive')) return 'kept';
       if (!part) return /\/mhealth\//.test(at) ? 'unread ' + at : at.split('/')[0] + (at.includes('/pregnancy/') ? ', her journey' : '');
       if (!PARTS[part]) return 'unread ' + at;
-      const data = w.delete ? {} : fields((w.update || {}).fields).data; // none: only who may see it
-      return !data ? part + ', who sees it' : PARTS[part].some((k) => !none(was[k]) && none(data[k])) ? 'emptied ' + part : part + (JSON.stringify(data).includes('bp-last') ? ' with her last reading' : '');
+      const data = w.delete ? {} : fields((w.update || {}).fields).data; // none, and nothing added either: only who may see it
+      // An entry goes out as one added to its list, a changed field as that field: a save that names its fields empties only what it names.
+      const adds = (w.updateTransforms || []).filter((t) => /^data\./.test(t.fieldPath)), mask = (w.updateMask || {}).fieldPaths, says = (k) => !mask || mask.includes('data') || mask.includes('data.' + k);
+      return !data && !adds.length ? part + ', who sees it' : PARTS[part].some((k) => !none(was[k]) && says(k) && none((data || {})[k])) ? 'emptied ' + part : part + (JSON.stringify([data, adds]).includes('bp-last') ? ' with her last reading' : '');
     });
     const ahead = (P, was) => {
       const went = sent(P, was), k = went.indexOf('kept'), gone = went.filter((w) => /^emptied /.test(w));

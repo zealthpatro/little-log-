@@ -1,6 +1,6 @@
 {
   "_about": "Seconds per gate, for tools/gates.js --shard (longest first) and each gate's time limit (gateLimit in tools/gates.js). Rebuild: node tools/shard.js --times-from=<files>. A gate missing here counts 60 s in the split.",
-  "_source": "CI's longest time for each of the 283 gates CI ran in ten PR runs of 15 Dec 2026 (PRs #81, #87, #88, #92, #93 and #94; runs 49513670496, 49523513506, 49529922008, 49530944848, 49531160036, 49540964309, 49546235827, 49555432111, 49563600158 and 49568452822), read from their logs (gh run view --log) with node tools/shard.js --times-from=<the file before>,<the ten logs>, which keeps a gate's longest time over the logs and lets it replace the time before (the serial Mac run of 28 Nov 2026, ~/cubby-work/suite-times.txt, and the CI and Mac times added since). gate-limit, close-server and node-parity, new in Dec 2026 and in none of those runs, keep their Mac times of 15 Dec 2026. The 68 emulator gates have CI's time in run 51887785477 (26 Dec 2026, v546); the saves-ask-first and links-tidy gates, in no CI run yet, have the Mac's of 26 Dec 2026, and so do the account-switch-save gates, of 27 Dec 2026, and the who-may-see gates, of 28 Dec 2026 (the -emu one worked out from the -mut one's run, which holds the same rows; parts 3 to 5 of 29 Dec, as the new-pregnancy gates). The five live gates (they run only with --live, never on CI) have none. Then, on 2 Jan 2027, the longest of that and the times in the logs of runs 53244907055 (PR 167) and 53210141194 (PR 165): 44 gates were new since and counted 60 s each in the split, which is why emulator leg 4 of 6 ran out of its 60 minutes.",
+  "_source": "CI's longest time for each of the 283 gates CI ran in ten PR runs of 15 Dec 2026 (PRs #81, #87, #88, #92, #93 and #94; runs 49513670496, 49523513506, 49529922008, 49530944848, 49531160036, 49540964309, 49546235827, 49555432111, 49563600158 and 49568452822), read from their logs (gh run view --log) with node tools/shard.js --times-from=<the file before>,<the ten logs>, which keeps a gate's longest time over the logs and lets it replace the time before (the serial Mac run of 28 Nov 2026, ~/cubby-work/suite-times.txt, and the CI and Mac times added since). gate-limit, close-server and node-parity, new in Dec 2026 and in none of those runs, keep their Mac times of 15 Dec 2026. The 68 emulator gates have CI's time in run 51887785477 (26 Dec 2026, v546); the saves-ask-first and links-tidy gates, in no CI run yet, have the Mac's of 26 Dec 2026, and so do the account-switch-save gates, of 27 Dec 2026, and the who-may-see gates, of 28 Dec 2026 (the -emu one worked out from the -mut one's run, which holds the same rows; parts 3 to 5 of 29 Dec, as the new-pregnancy gates). The five live gates (they run only with --live, never on CI) have none. Then, on 2 Jan 2027, the longest of that and the times in the logs of runs 53244907055 (PR 167) and 53210141194 (PR 165): 44 gates were new since and counted 60 s each in the split, which is why emulator leg 4 of 6 ran out of its 60 minutes. The two-phones gates, in no CI run yet, have the Mac's of 2 Jan 2027.",
   "seconds": {
     "access-lost-emu": 318.7,
     "account-switch-access-mut": 516.4,
@@ -377,6 +377,9 @@
     "try-gates": 0.2,
     "trying-survivor": 48.1,
     "two-caregivers": 25.3,
+    "two-phones-emu": 306,
+    "two-phones-mut1": 450,
+    "two-phones-mut2": 450,
     "type": 22.5,
     "type-scale": 0.1,
     "undo-away": 27.7,
