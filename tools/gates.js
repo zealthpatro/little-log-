@@ -414,6 +414,7 @@ const TREE = [
   { name: 'auth-gapi-redirect', cmd: ['node', 'test/auth-gapi-redirect.test.js'] },
   { name: 'sitesw',         cmd: ['node', 'tools/sitesw_gate.js', 'url'] },
   { name: 'stack',          cmd: ['node', 'tools/stack_check.js', 'url'] },
+  { name: 'probe-live',     cmd: ['node', 'tools/probe_live.js', 'url'] },    // try branch only: today's Home (main, v562) beside the new one, asserts nothing
   { name: 'pad',            cmd: ['node', 'tools/pad_audit.js', 'url'] },
   { name: 'recently-deleted-purge', cmd: ['node', 'test/recently-deleted-purge.test.js'] }, // removing and clearing photos: who may delete what, and what waits in Recently deleted
   { name: 'blob-clobber',   cmd: ['node', 'test/blob-clobber.test.js'] },
