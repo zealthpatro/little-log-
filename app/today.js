@@ -1,8 +1,9 @@
 /* Today: Home answers one question ("how is Bo, and what happened last?") and logging opens on the likelier answer.
  *
- * Two switches, both off in code (ROLLOUT in index.html) and turned with config/app, no release needed:
- *   homeAnswer     Today AND the bar (Today, Moments, Health) together, never one without the other
- *   logRemembers   the other side, the shorter feed choice, the one-tap nap. oneTapNap: 'off' takes the nap out alone
+ * Two switches (ROLLOUT in index.html), each turned with config/app, no release needed:
+ *   homeAnswer     Today AND the bar (Today, Moments, Health) together, never one without the other. On for everyone;
+ *                  'off' in config/app draws the Home and the bar from before
+ *   logRemembers   the other side, the shorter feed choice, the one-tap nap. Off in code. oneTapNap: 'off' takes the nap out alone
  * Off means off: apart from the two switches, nothing in this file may run (test/new-home.test.js, section off).
  *
  * The answer, the hand-off line and the other babies' lines are built from feeds, sleeps and nappies only, the same
