@@ -6,6 +6,8 @@
  *   OFF2   both phones without a signal, an entry in every part on each; they come back one after the other, in both orders.
  *   FIRST2 the same with nothing in her health yet: each makes the first entry of every part.
  *   TAPS2  the same, and what she does on each is adding a person to who may see it: both are on the list.
+ *   TWICE  phone A has no signal and saves twice, one save after the other, while phone B saves as well: all three are everywhere. With
+ *          something in every part, with nothing yet, and with Cubby closed and opened again before the signal is back.
  *   TAKEN  what was in a part's first save is taken out again before the server's answer is heard: it goes, and only it.
  *   GAP    she starts one on a phone, and logs on both before that phone has heard the server's answer.
  *   REFUSED the server turns two saves down and takes the next one: what they said goes out with it, once.
@@ -87,7 +89,7 @@ const rules = async (text) => RULES.split('( request.auth.uid == owner && reques
 const OWN = [
   ['what comes in replaces what is not sent yet', ['IN', 'WAKE'], [['return was && changedHere(was, k, here) ? mergeBlobValue(asTaken(was, k), here, there) : there;', 'return there;']]],
   ['what is kept on top counts as sent', ['IN'], [['into[k] = takenIn(was, k, here[k], own[k]); });', 'into[k] = takenIn(was, k, here[k], own[k]); }); if (was) knownMat[cat] = fieldsOf(matHere(cat, into));']]],
-  ['the whole list goes out', ['OFF2', 'GAP'], [['more = sure ? onlyNew(old, v) : null;', 'more = null;']]],
+  ['the whole list goes out', ['OFF2', 'GAP', 'TWICE'], [['more = sure ? onlyNew(old, v) : null;', 'more = null;']]],
   ['the first entry of a part goes out as the whole list', ['FIRST2'], [['toSend(was, data, !had || matSeen[cat].p === p)', 'toSend(was, data, had && matSeen[cat].p === p)']]],
   ['the first entry names its lists, and so empties them', ['FIRST2', 'TAPS2'], [['.doc(cat), doc, { merge: true });', ".doc(cat), doc, { mergeFields: ['ownerUid', 'category', 'updatedAt'].concat(doc.sharedWith ? ['sharedWith'] : [], (out || []).map(function (o) { return pathOf(o[0]); })) });"]]],
   ['a form goes out whole', ['FIELD'], [['else if (sure && plainObj(v)) ', 'else if (false) ']]],
@@ -98,7 +100,7 @@ const OWN = [
   ['nor of her journey', ['BY'], [['sharedWith: shared, by: saysFor(p),', 'sharedWith: shared,']]],
   ['an entry does not say it', ['BY'], [["by ? ['by', by] : []", '[]']]],
   ['the first entry of a part does not', ['BY'], [['firstOfSection(uidNow, cat, { by: by }, out)', 'firstOfSection(uidNow, cat, {}, out)']]],
-  ['it is said in the same words each time', ['BY'], [['n: Math.random() }; }', 'n: 1 }; }']]],
+  ['it is said in the same words each time', ['BY', 'TWICE'], [['n: Math.random() }; }', 'n: 1 }; }']]],
   ['a supplement counts once for every tick', ['SUPP'], [], [['return (p.supplements||[]).filter(s=>on[s.id]).map(s=>s.id); }', 'return (p.supplementLog||[]).filter(l=>dayKey(l.at)===dk).map(l=>l.supplementId); }']]],
   ['one tap takes one tick away', ['SUPP'], [], [["const rest=(p.supplementLog||[]).filter(l=>!(l.supplementId===id&&dayKey(l.at)===dk));", "let one=0; const rest=(p.supplementLog||[]).filter(l=>!(l.supplementId===id&&dayKey(l.at)===dk&&!one++));"]]],
 ];
@@ -210,6 +212,15 @@ let SERVED = MINE || '', PAGE = ''; // what the pages get in place of this check
       await down(A, true); await down(B, true); await sleep(400); await log(A, 'a'); await log(B, 'b'); await sleep(1500); ok('(' + R + ': nothing of it is on the server)', !(await has(F, 'a')).length && !(await has(F, 'b')).length);
       const X = order === 'A' ? [A, B] : [B, A], id = order === 'A' ? 'a' : 'b'; await down(X[0], false); ok('(' + R + ': the first one has sent its own)', !!(await until(async () => (await has(F, id)).length === HERS.length, 20000))); await down(X[1], false);
       await everywhere(F, [A, B], ['first', 'a', 'b'], say + 'both entries are everywhere'); await bye(A, B);
+    }
+    for (const how of ['', 'with nothing in any part yet, ', 'and closed and opened again before that, ']) if (want('TWICE')) {
+      const R = 'TWICE' + (how[0] || ''), again = how[0] === 'a', say = 'TWICE phone A saves twice without a signal, ' + how + 'and phone B once: '; console.log('\n' + R + '. ' + say); const F = await family(R); let { A, B } = await pair(R, F, how[0] === 'w');
+      await A.evaluate(() => { const FS = window.firebase.firestore, get = (a) => a.map((x) => x && typeof x === 'object' && x.by ? x.by : x).find((x) => x && typeof x === 'object' && x.of && x.n); window.__said = {};
+        for (const [P, m, at] of [[FS.DocumentReference.prototype, 'update', 0], [FS.WriteBatch.prototype, 'set', 1]]) { const w = P[m]; P[m] = function (...a) { const ref = at ? a[0] : this, by = get(a.slice(at)); if (by && /\/(pregnancy|mhealth)\//.test(ref.path)) { const c = /\/pregnancy\//.test(ref.path) ? 'journey' : ref.path.split('/').pop(); (window.__said[c] = window.__said[c] || []).push(by.n); } return w.apply(this, a); }; } });
+      await down(A, true); await sleep(400); await log(A, 'one'); await sleep(1200); await log(A, 'two'); await sleep(1200); const said = await A.evaluate(() => window.__said);
+      ok('(' + R + ': it has saved each part twice, and nothing of it is on the server)', HERS.every((c) => (said[c] || []).length >= 2) && !(await has(F, 'one')).length, said); ok(say + 'each save says so in words of its own', HERS.every((c) => new Set(said[c]).size === said[c].length), said);
+      if (again) { const ctx = A.browserContext(); await A.close(); F.down = true; A = await open(F, 'mia', ctx); F.down = false; ok('(' + R + ': both are on its screen, from what the phone holds)', !!(await until(async () => (await on(A, 'one')).length === HERS.length && (await on(A, 'two')).length === HERS.length, 15000)), [await on(A, 'one'), await on(A, 'two')]); }
+      await log(B, 'b'); await saved(B); await sleep(500); await down(A, false); await everywhere(F, [A, B], ['one', 'two', 'b'], say + 'all three are everywhere'); await bye(A, B);
     }
     if (want('FIRST2')) {
       const say = 'FIRST2 nothing in her health yet, both phones without a signal: '; console.log('\nFIRST2. ' + say); const F = await family('FIRST2'), { A, B } = await pair('FIRST2', F, true); await down(A, true); await down(B, true); await sleep(400);
