@@ -44,7 +44,9 @@ const FS_PORT = Number(process.env.FS_PORT) || 8747;
 const HUB_PORT = Number(process.env.HUB_PORT) || 0, LOG_PORT = Number(process.env.LOG_PORT) || 0, WS_PORT = Number(process.env.WS_PORT) || 0;
 
 /* ---------- outer phase: one emulator, then re-run ourselves inside it ---------- */
-if (!process.env.FUZZ_RULES_INNER) {
+/* Required as a module (test/rules-equivalence-emulator.test.js reuses the world, the roles and every op template),
+   it starts nothing and runs nothing: the requirer brings the emulator and asks the questions. */
+if (require.main === module && !process.env.FUZZ_RULES_INNER) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cubby-fuzz-rules-'));
   fs.writeFileSync(path.join(scratch, 'firestore.rules'), fs.readFileSync(RULES_FILE, 'utf8'));
   // No singleProjectMode: the real rules and each mutant live in their own demo project.
@@ -389,6 +391,11 @@ function writeReport(results, outDir) {
   }
   fs.writeFileSync(base + '.md', md.join('\n'));
   return base;
+}
+
+if (require.main !== module) {
+  module.exports = { T, ACTORS, NAMES, SIGNED, world, rng, opsFor, makeEnv, recycled, RECYCLE, runOp };
+  return;
 }
 
 (async () => {
