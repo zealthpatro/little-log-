@@ -596,6 +596,7 @@ const TREE = [
   /* daily-watch: is the app up, does sign-in pass, are the numbers written (tools/daily_watch.js, launchd
      com.cubby.daily-watch). Offline: every verdict from fixtures, and a known problem is not news twice. */
   { name: 'daily-watch',    cmd: ['node', 'tools/daily_watch.js', '--self-test'] },
+  { name: 'reminder-watch', cmd: ['node', 'tools/reminder_watch.js', '--self-test'] },   // the hourly question to /api/health: no answer is never well, one issue, closed when well again
   /* No "Continue with Apple" on Android (founder A-9, 27 Nov): appleBtnHtml lifted into a vm with Capacitor
      stubbed as android, ios and absent. Watched red on the parent and on a mutant that hides it on iOS too. */
   { name: 'apple-button-android', cmd: ['node', 'test/apple-button-android.test.js'] },

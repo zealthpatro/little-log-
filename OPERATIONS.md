@@ -231,6 +231,18 @@ Also:
 - **Service worker stuck:** bump `app/sw.js` CACHE and redeploy; the SW is network-first for HTML/JS so a bump clears stale assets.
 - **Firestore rules:** the pre-hardening rules are the parent of commit `c2e3389` in git history — paste that back into the Firebase console (rules deploy is NOT via git push).
 
+## If the reminder check fails
+
+`.github/workflows/reminder-watch.yml` asks `/api/health` every hour. After two bad answers, 16 minutes apart, it opens
+one issue labelled `reminder-watch`, assigned to the owner, and closes it when the check passes. `tools/daily_watch.js`
+asks once a day too and shows a Mac notification.
+
+1. Ask again: `node tools/reminder_watch.js`. It names the reason.
+2. No usable answer: the site or the Worker is down. Go to "If the app crashes after a release".
+3. No run in the last hour, or none on record: Cloudflare dashboard -> the Worker -> Triggers, and its cron log.
+4. The last run had an error or delivered nothing: `npx wrangler tail`, wait for the next quarter hour, and read the
+   `push_run` line. See also docs/postmortems/2026-07-21-push-cron-silent-403.md.
+
 ## Scaling to 10k (FOUNDER actions — needed before a few hundred active users)
 1. **Firestore Spark → Blaze.** Spark caps at ~50k reads + 20k writes **per day**; the app's real-time
    `onSnapshot` listeners burn reads continuously, so the free tier breaks at a few *hundred* active users and
@@ -251,6 +263,7 @@ keeps a future backend swap (e.g. to Cloudflare D1) a contained job rather than 
 - `tools/shot.js` — headless screenshots (the mcp preview tool is broken here; uses the system Chrome)
 - `tools/smoke.js` — app load smoke test
 - `tools/built_boot_check.js` — before a merge: this PR's BUILT site (what ships) opened in WebKit, fresh and after an update from main's build, sign-in drawn, no uncaught error; the same check held red on broken builds. `live-boot.yml` runs it on a PR; a red one does not block the merge button until the `boot` check is required in branch protection.
+- `tools/reminder_watch.js` — the hourly question to `/api/health` from GitHub, one issue while it is bad.
 - `tools/live_boot_check.js` — production boot in Chromium and WebKit at 390/320 px, signed out and in the signed-in shell (production's files through a local mirror, `?e2e=1`), live CACHE, every precached url 2xx and the worker really installed, health, AASA (the Live boot workflow, and `nav-links(live)`); a browser that cannot start is reported as the runner's problem, never as prod-down
 - `tools/rollback.js` — dry-run rollback plan; `--go` opens the rollback PR (see "If the app crashes after a release")
 - `tools/ios_sim_pick.js`, `tools/launch_smoke_record.js` — the iOS launch smoke's newest-runtime pick, and its per-tree, per-toolchain pass record that the pre-push launch gate and `tools/train.js --go` require

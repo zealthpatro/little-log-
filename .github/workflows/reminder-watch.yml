@@ -1,0 +1,33 @@
+name: Reminder watch
+
+# Asks production every hour whether the reminder job is healthy (tools/reminder_watch.js, which says why). A bad
+# answer twice opens one issue assigned to the owner, and GitHub mails it. GitHub may start a scheduled run late, and it
+# stops schedules in a public repo with no activity for 60 days, so tools/daily_watch.js asks the same question daily.
+on:
+  schedule:
+    - cron: '37 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: reminder-watch
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - name: Is the reminder job healthy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node tools/reminder_watch.js --issue
