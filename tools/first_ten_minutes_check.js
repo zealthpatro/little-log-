@@ -7,10 +7,15 @@
  *    beside the clock. It is a fact about the last feed, never advice about this one.
  *    After a day the line is left out: by then it is no help with this feed.
  *
- *   node tools/first_ten_minutes_check.js <base-url>
+ * Both homes carry the side, each in its own place, so this runs twice in tools/gates.js (test/helpers/home-before.js):
+ * on Today, where the last feed's own row says "Nursed, left, 10m", and with --home-before on the Home from before,
+ * where the "Last feed" card says it beside the clock. The sheet is the same sheet on both.
+ *
+ *   node tools/first_ten_minutes_check.js <base-url> [--home-before]
  * Red-then-green: run against a tree without the fix (rows 1a, 1b and 1d fail), then this one.
  */
 const puppeteer = require(__dirname + '/node_modules/puppeteer-core');
+const { homeAsAsked, homeIsAsAsked, ASKED, ASKED_NAME, BEFORE_ASKED } = require('../test/helpers/home-before.js');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BASE = process.argv[2] || 'http://localhost:9312';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -40,7 +45,8 @@ const nursed = (side, hoursAgo) => ({ id: 'f' + side + hoursAgo, babyId: 'b1', t
     window.Date = D;
   }, OFFSET);
   await page.setViewport({ width: 320, height: 700 });
-  await page.goto(BASE + '/app/?e2e=1', { waitUntil: 'networkidle2', timeout: 40000 });
+  await homeAsAsked(page);
+  await page.goto(BASE + '/app/?e2e=1' + ASKED, { waitUntil: 'networkidle2', timeout: 40000 });
   await page.evaluate(() => localStorage.setItem('cubby-quick-uid', 'local'));
   const load = async (s) => {
     await page.evaluate((x) => localStorage.setItem('little-log-v1', JSON.stringify(x)), s);
@@ -49,17 +55,28 @@ const nursed = (side, hoursAgo) => ({ id: 'f' + side + hoursAgo, babyId: 'b1', t
     await page.evaluate(() => { window.__toasts = []; window.toast = function (m) { window.__toasts.push(String(m)); }; });
   };
   const sideLine = () => page.evaluate(() => { const e = document.getElementById('feedLastSide'); return e ? e.textContent.trim() : null; });
-  const feedCard = () => page.evaluate(() => {
-    const c = Array.from(document.querySelectorAll('.since-card')).filter((e) => /Last feed/.test(e.textContent))[0];
-    if (!c) return null; const w = c.querySelector('.w'), r = c.getBoundingClientRect();
-    return { w: w ? w.textContent.trim() : '', fits: r.right <= innerWidth + 0.5 && c.scrollWidth <= c.clientWidth + 1 };
-  });
+  /* Where home says what the last feed was. The Home from before: the "Last feed" card, the side after the clock.
+     Today: the last feed's own row in the answer (every family here has feeds only, so it is the one row), and the
+     line under the rows that names the last nursing when the last feed was something else. */
+  const feedCard = () => page.evaluate((before) => {
+    const fits = (c) => { const r = c.getBoundingClientRect(); return r.right <= innerWidth + 0.5 && c.scrollWidth <= c.clientWidth + 1; };
+    if (before) {
+      const c = Array.from(document.querySelectorAll('.since-card')).filter((e) => /Last feed/.test(e.textContent))[0];
+      if (!c) return null; const w = c.querySelector('.w');
+      return { w: w ? w.textContent.trim() : '', fits: fits(c) };
+    }
+    const rows = Array.from(document.querySelectorAll('.td-answer .td-row')), c = rows[0], side = document.querySelector('.td-answer .td-side');
+    if (!c) return null; const w = c.querySelector('.td-what');
+    return { w: w ? w.textContent.trim() : '', rows: rows.length, side: side ? side.textContent.trim() : '', fits: fits(c) };
+  }, BEFORE_ASKED);
 
   console.log('\n1. the feed sheet says which side was last, and home carries it');
   await load(withFeeds([nursed('left', 2), nursed('right', 6)]));
+  ok('(the home it was sent to grade is up: ' + ASKED_NAME + ')', await homeIsAsAsked(page));
   const home = await feedCard();
-  ok('1a home: the last feed names its side beside the clock', !!home && /·\s*left$/.test(home.w), home);
-  ok('1a home: the card still fits a 320px phone', !!home && home.fits, home);
+  if (BEFORE_ASKED) ok('1a home: the last feed names its side beside the clock', !!home && /·\s*left$/.test(home.w), home);
+  else ok('1a home: the last feed\'s own row names its side ("Nursed, left")', !!home && home.rows === 1 && /^Nursed, left\b/.test(home.w), home);
+  ok('1a home: ' + (BEFORE_ASKED ? 'the card' : 'the row') + ' still fits a 320px phone', !!home && home.fits, home);
   const SHOTS = process.env.FIRST_TEN_SHOTS; // optional: a folder for pictures to look at, never asserted on
   if (SHOTS) await page.screenshot({ path: SHOTS + '/home-320.png' });
   await page.evaluate(() => openFeed()); await sleep(500);
@@ -94,7 +111,8 @@ const nursed = (side, hoursAgo) => ({ id: 'f' + side + hoursAgo, babyId: 'b1', t
   await load(withFeeds([{ id: 'x', babyId: 'b1', type: 'feed', method: 'bottle', amount: 90, unit: 'ml', time: now - HOUR }]));
   const bottle = await feedCard();
   await page.evaluate(() => { openFeed(); feedDraft.method = 'breast'; renderFeedSheet(); }); await sleep(400);
-  ok('1e a family with no nursed feed gets no line, and a bottle no side on home', (await sideLine()) === null && !!bottle && bottle.w.indexOf('·') < 0, { bottle });
+  ok('1e a family with no nursed feed gets no line, and a bottle no side on home', (await sideLine()) === null && !!bottle
+    && (BEFORE_ASKED ? bottle.w.indexOf('·') < 0 : /^Bottle\b/.test(bottle.w) && !/\b(left|right|both)\b/.test(bottle.w) && bottle.side === ''), { bottle });
 
   ok('no page errors', errs.length === 0, errs);
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

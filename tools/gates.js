@@ -307,6 +307,7 @@ const TREE = [
   { name: 'cycle-median',    cmd: ['node', 'tools/cycle_median_check.js', 'url'] },
   /* Customer test, 29 Dec 2026: the feed sheet says which side was last (and home carries it). */
   { name: 'first-ten',       cmd: ['node', 'tools/first_ten_minutes_check.js', 'url'] },
+  { name: 'first-ten-before', cmd: ['node', 'tools/first_ten_minutes_check.js', 'url', '--home-before'] }, // the same, on the Home from before (test/helpers/home-before.js)
   { name: 'preg-weeks-cal',  cmd: ['node', 'tools/preg_weeks_cal_check.js', 'url'] },
   { name: 'preg-fruit',      cmd: ['node', 'tools/preg_fruit_check.js', 'url'] },   // every week has its painting within budget, none precached; none after a loss, kept memories in words
   /* Words a parent reads: "an apple" not "a apple" on every size surface, the .ics included; the memory
