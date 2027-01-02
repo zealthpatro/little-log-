@@ -19,11 +19,14 @@
  *         something else: he stays on, and both are there. Nothing is written for a part with nothing in it.
  *   SAYS  her tap says which pregnancy it is for, of her journey and of each part, one without a record too; taking a person off
  *         says nothing, and is taken whenever it arrives.
+ *   LESS  she takes him off on phone A without a signal, and on phone B the next one is started meanwhile: he is off, and nobody
+ *         else comes onto a list of it.
  *   GONE  the same, and on phone B she closes the pregnancy: no part of it is on the server again, not the tapped one either.
  *   HELD  her own journey's listener is refused and listens again: "not there" from what the phone holds takes nothing off the
  *         screen, from the server it does.
  *   LINE  phone A comes back on two lines, and hears that the pregnancy is closed while its own save cannot go out yet: from then
- *         on it does not hold it or show it, not for a moment, nor when its listener is refused and listens again.
+ *         on it does not hold it or show it, not for a moment, nor when its listener is refused and listens again. Counted from
+ *         what a listener of the test's own hears, whatever the app makes of it.
  *         LINE3 and LINE4: she starts the next one on phone B meanwhile, or while phone A is put away with an entry unsent: it is
  *         whole, everywhere.
  *   OLD   one from before Cubby noted when a pregnancy was started is there when she opens it without a signal.
@@ -116,7 +119,7 @@ const HERS = ['journey', 'health', 'careteam', 'conditions', 'mood'], SHOWN = HE
 const ONLY = (process.env.SEEN_ONLY || '').split(',').filter(Boolean), OLD = process.env.SEEN_OLD, MINE = process.env.SEEN_STORE && fs.readFileSync(process.env.SEEN_STORE, 'utf8');
 
 // The app's own lines, broken one at a time, and the rows each must turn red.
-const PARTS = { 1: ['OFF', 'ON', 'END', 'DAY'], 2: ['COLD1', 'COLD2', 'ADD', 'TAP', 'SAYS', 'LINE1', 'LINE2', 'LINE3', 'LINE4', 'OLD', 'BACK'], 3: ['NEW', 'GONE', 'HELD', 'NEXT1', 'NEXT2', 'ONCE', 'CUT', 'SHUT1', 'SHUT2', 'START', 'MOVE', 'MOVE2', 'AGAIN'],
+const PARTS = { 1: ['OFF', 'ON', 'END', 'DAY'], 2: ['COLD1', 'COLD2', 'ADD', 'TAP', 'SAYS', 'LESS1', 'LESS2', 'LINE1', 'LINE2', 'LINE3', 'LINE4', 'OLD', 'BACK'], 3: ['NEW', 'GONE', 'HELD', 'NEXT1', 'NEXT2', 'ONCE', 'CUT', 'SHUT1', 'SHUT2', 'START', 'MOVE', 'MOVE2', 'AGAIN'],
   4: ['EARLY1', 'EARLY2', 'EARLY3', 'LATE1', 'LATE2', 'LATE3', 'HALF1', 'HALF2', 'MOOD1', 'CLOCK'], 5: ['DOOR1', 'DOOR2', 'DOOR3', 'DOOR4', 'DOOR5', 'DOOR6', 'DOOR7', 'DOOR8', 'TAB1', 'TAB2', 'TAB3'] };
 const PART = PARTS[(process.argv.find((a) => a.startsWith('--part=')) || '').slice(7)] || null;
 const OWN = [
@@ -164,7 +167,8 @@ const OWN = [
   ['health that is gone is made again from what this phone holds', ['HALF2'], [['        if (first) { matLoaded = true; ensureMaternalListeners._retryMs = 0; }', '        if (first) { matLoaded = true; ensureMaternalListeners._retryMs = 0; Object.keys(knownMat).forEach(function (c) { if (!(c in healthHeld)) delete knownMat[c]; }); }']]],
   ['her tap does not say which pregnancy it is for', ['SAYS'], [['F.arrayUnion.apply(F, on), by: saysFor(p) });', 'F.arrayUnion.apply(F, on) });']]],
   ['it says so where there is a record, and not for a first one', ['SAYS'], [['else sent.push(firstOfSection(u.uid, cat, change));', 'else sent.push(firstOfSection(u.uid, cat, { sharedWith: change.sharedWith }));']]],
-  ['taking a person off says one too', ['SAYS'], [['F.arrayRemove.apply(F, off) });', 'F.arrayRemove.apply(F, off), by: saysFor(p) });']]]
+  ['taking a person off says one too', ['SAYS'], [['F.arrayRemove.apply(F, off) });', 'F.arrayRemove.apply(F, off), by: saysFor(p) });']]],
+  ['taking a person off sends the whole list this phone shows', ['LESS1', 'LESS2'], [['    if (off.length) put({ sharedWith: F.arrayRemove.apply(F, off) });', '    if (off.length) put({ sharedWith: next });']]]
 ];
 const STORE = fs.readFileSync(path.join(ROOT, 'app', 'store-firebase.js'), 'utf8'), INDEX = fs.readFileSync(path.join(ROOT, 'app', 'index.html'), 'utf8');
 const TIMES = Number(process.env.SEEN_TIMES) || 0, SLOW = Number(process.env.SEEN_SLOW) || 0;
@@ -261,6 +265,9 @@ const bend = (how) => {
       p.bag.push({ id, text: 'Slippers', done: false }); (p.bp = p.bp || []).push({ id, at, sys: 121, dia: 77 }); (p.careTeam = p.careTeam || []).push({ id, name: 'Ada', role: 'Midwife', phone: '0100' });
       const free = PREG_CONDS.map((c) => c.key).filter((k) => !(p.conditions || {})[k]); p.conditions = Object.assign({}, p.conditions, { [free[0]]: true }); window.__conds = Object.assign({}, window.__conds, { [id]: free[0] });
       p.moodLog = (p.moodLog || []).concat([{ id, at, mood: 'ok', note: 'mine' }]); persist(); return free[0]; }, id).then((k) => { conds[id] = k; });
+    // The next one, by the same screen.
+    const another = async (P) => { await P.evaluate(() => { try { closeSheet(); } catch (e) {} openExpectingSetup('weeks'); document.getElementById('pgWeeks').value = '8'; document.querySelector('#sheet button[onclick="savePregnancy()"]').click(); });
+      await until(() => P.evaluate(() => { const b = document.querySelector('#sheet button[onclick="confirmPregnancyAuditNone()"]'); if (b) { b.click(); return true; } return false; }), 4000); };
     const conds = {};
     const holds = (c, d, id) => c === 'conditions' ? !!((d || {}).conditions || {})[conds[id]] : (((d || {})[{ journey: 'bag', health: 'bp', careteam: 'careTeam', mood: 'moodLog' }[c]]) || []).some((x) => x.id === id);
     const has = async (F, id) => { const o = []; for (const c of HERS) { const d = await read(F.at(c)); if (d && holds(c, d.data, id)) o.push(c); } return o; };
@@ -407,6 +414,18 @@ const bend = (how) => {
       ok(say + 'a part that had none is made with her journey, in one act', c.journey.n === c.conditions.n, [c.journey, c.conditions]); ok('(SAYS: he is on every list but her mood\'s)', same(await listed(F), SHOWN), await listed(F));
       const off = await tap(F, A, false), d = await said(); ok(say + 'taking him off says nothing more, so it is taken whenever it arrives', off && !(await listed(F)).length && SHOWN.every((k) => d[k].n === c[k].n && d[k].of === its), [c, d, await listed(F)]); await bye(A);
     }
+    for (const named of [false, true]) if (want(named ? 'LESS2' : 'LESS1')) {
+      const R = 'LESS' + (named ? 2 : 1), say = R + ' phone A without a signal: she takes him off, and Nan stays; on phone B she closed that one and started the next, for ' + (named ? 'him' : 'nobody') + ' to see; the signal is back: '; console.log('\n' + R + '. ' + say);
+      const F = await family(R), { A, B, D } = await three(R, F, false), all = (l) => SHOWN.map(() => l), lists = async () => { const o = []; for (const c of SHOWN) o.push(((await read(F.at(c))) || {}).sharedWith || []); return o; };
+      const shown = (P) => P.evaluate((cats) => [window.LL.pregJourneyShared()].concat(cats.map((c) => window.LL.matShared(c))), SHOWN.slice(1));
+      await A.evaluate(async (l, cats) => { await window.LL.pregSetShared(l); for (const c of cats) await window.LL.matSetShared(c, l); }, ['nan', F.dan], SHOWN.slice(1)); await saved(A); ok('(' + R + ': he and Nan are on every list)', same(await lists(), all(['nan', F.dan])), await lists());
+      await down(A, true); await sleep(400); await A.evaluate((him, cats) => { togglePregVisibility(him); cats.forEach((c) => { toggleMaternalShare(c, him); }); }, F.dan, SHOWN.slice(1)); await sleep(1200); ok('(' + R + ': on phone A he is off, and the server has not heard)', same(await shown(A), all(['nan'])) && same(await lists(), all(['nan', F.dan])), [await shown(A), await lists()]);
+      await B.evaluate(() => { endPregnancy(false); }); ok('(' + R + ': it is closed: no part of it is on the server)', !!(await until(async () => !(await there(F)).length, 20000)), await there(F)); await another(B); await log(B, 'next'); await until(async () => (await has(F, 'next')).length === HERS.length, 20000); if (named) await tap(F, B, true); await saved(B); await sleep(1500);
+      const its = (((await read(F.at('journey'))) || {}).data || {}).createdAt; ok('(' + R + ': the next one is there, with an entry in every part, for ' + (named ? 'him' : 'nobody') + ' to see)', same(await has(F, 'next'), HERS) && same(await lists(), all(named ? [F.dan] : [])), [await has(F, 'next'), await lists()]);
+      await down(A, false); ok('(' + R + ': phone A has nothing more to send)', !!(await until(() => A.evaluate(() => Promise.race([window.LL.db.waitForPendingWrites().then(() => true), new Promise((y) => setTimeout(() => y(false), 2000))])), 30000))); await sleep(3000);
+      ok(say + 'nobody is on a list of the next one' + (named ? ', and he is off it' : ''), same(await lists(), all([])), await lists()); const h = await his(F, D); ok(say + 'he is given nothing', !h.given.length && h.screen === 'none', h);
+      ok(say + 'the next one is as it was', (((await read(F.at('journey'))) || {}).data || {}).createdAt === its && same(await has(F, 'next'), HERS), await has(F, 'next')); ok(say + 'and both her phones say so', !!(await until(async () => same(await shown(A), all([])) && same(await shown(B), all([])), 10000)), [await shown(A), await shown(B)]); await bye(A, B, D);
+    }
     for (const end of [false, true]) if (want(end ? 'GONE' : 'NEW')) {
       const R = end ? 'GONE' : 'NEW', say = R + ' her first entries, on phone A without a signal; ' + (end ? 'she closed it on phone B: ' : 'on phone B she added him to her health, and logged her weight: '); console.log('\n' + R + '. ' + say);
       const F = await family(R); ok('(' + R + ': the server has her journey alone)', !(await bare(F)) && same(await there(F), ['journey']));
@@ -438,8 +457,8 @@ const bend = (how) => {
       const R = 'LINE' + (again ? 2 : 1), say = R + ' she closed it on phone B, and phone A hears that before its own save is answered' + (again ? '; its listener starts again: ' : ': '); console.log('\n' + R + '. ' + say);
       const F = await family(R); F.first = HOLD; const { A, B, D } = await three(R, F, true); F.first = null; await down(A, true); await sleep(400); await log(A, 'late'); await sleep(1200);
       await B.evaluate(() => { endPregnancy(true); }); ok('(' + R + ': it is closed: no part of it is on the server)', !!(await until(async () => !(await there(F)).length, 20000)), await there(F));
-      await A.evaluate((at) => { window.__gone = 0; window.__held = 0; window.__drawn = []; window.__saw = []; const t0 = Date.now(); window.LL.db.doc(at).onSnapshot((d) => { window.__saw.push([Date.now() - t0, d.exists, d.metadata.fromCache, d.metadata.hasPendingWrites, !!state.pregnancy]); });
-        setInterval(() => { const on = !!state.pregnancy; if (!on && !window.__gone) window.__gone = Date.now(); if (!window.__gone) return; if (on) window.__held++; const w = /Week \d+/i.exec((document.querySelector('#scroll') || document.body).innerText); if (w && Date.now() - window.__gone > 100) window.__drawn.push([Date.now() - window.__gone, w[0]]); }, 2); }, F.at('journey'));
+      await A.evaluate((at) => { window.__gone = 0; window.__held = 0; window.__drawn = []; window.__saw = []; const t0 = Date.now(); window.LL.db.doc(at).onSnapshot((d) => { if (!d.exists && !window.__gone) window.__gone = Date.now(); window.__saw.push([Date.now() - t0, d.exists, d.metadata.fromCache, d.metadata.hasPendingWrites, !!state.pregnancy]); });
+        setInterval(() => { const on = !!state.pregnancy; if (!window.__gone) return; if (on) window.__held++; const w = /Week \d+/i.exec((document.querySelector('#scroll') || document.body).innerText); if (w && Date.now() - window.__gone > 100) window.__drawn.push([Date.now() - window.__gone, w[0]]); }, 2); }, F.at('journey'));
       A.__shut = '/Write/channel'; await down(A, false); ok('(' + R + ': it hears that it is gone)', !!(await until(() => A.evaluate(() => window.__gone), 20000)));
       if (again) { const n = await A.evaluate(() => { const own = window.__hold.own.slice(0); own.forEach((l) => l.err && l.err(Object.assign(new Error('refused'), { code: 'permission-denied' }))); return own.length; }); ok('(' + R + ': it listens again)', !!(await until(() => A.evaluate((n) => window.__hold.own.length > n, n), 12000))); }
       await sleep(4000); const saw = await A.evaluate(() => window.__saw); ok('(' + R + ': its own save showed it as there meanwhile)', saw.some((x, i) => x[1] && x[3] && saw.slice(0, i).some((y) => !y[1])), saw);
@@ -454,8 +473,7 @@ const bend = (how) => {
       // The last one is for Nan to see, the next one for him.
       await tells(A, ['nan']); await saved(A); await down(A, true); await sleep(400); await log(A, 'late'); await sleep(1500); if (later) await A.close(); await B.evaluate(() => { endPregnancy(false); });
       ok('(' + R + ': it is closed: no part of it is on the server)', !!(await until(async () => !(await there(F)).length, 20000)), await there(F)); if (!later) { A.__shut = '/Write/channel'; await down(A, false); ok('(LINE3: phone A hears that it is gone)', !!(await none(A))); }
-      await B.evaluate(() => { try { closeSheet(); } catch (e) {} openExpectingSetup('weeks'); document.getElementById('pgWeeks').value = '8'; document.querySelector('#sheet button[onclick="savePregnancy()"]').click(); });
-      await until(() => B.evaluate(() => { const b = document.querySelector('#sheet button[onclick="confirmPregnancyAuditNone()"]'); if (b) { b.click(); return true; } return false; }), 4000);
+      await another(B);
       await B.evaluate(() => { const p = state.pregnancy, at = Date.now(); p.appts = (p.appts || []).concat([{ id: 'next', week: 12, title: 'Scan', note: '', done: false, at: null }]); p.birthPlan = 'Water'; p.moments = (p.moments || []).concat([{ id: 'next', photoId: 'ph-next', week: 8, note: 'Hello', at }]); persist(); }); await log(B, 'next');
       conds.next = await B.evaluate(() => { const p = state.pregnancy, k = PREG_CONDS[PREG_CONDS.length - 1].key; p.conditions = { [k]: true }; persist(); return k; }); await saved(B); await tells(B, [F.dan]); await saved(B); // a condition the last one did not have
       const look = (d) => d && { start: d.createdAt, due: d.dueDate, visits: (d.appts || []).filter((x) => x.id === 'next').length, note: d.birthPlan || '', photos: (d.moments || []).map((x) => x.photoId) }, page = (P) => P.evaluate(() => { const p = state.pregnancy; return p && JSON.parse(JSON.stringify({ createdAt: p.createdAt, dueDate: p.dueDate, appts: p.appts, birthPlan: p.birthPlan, moments: p.moments })); }).then(look);
