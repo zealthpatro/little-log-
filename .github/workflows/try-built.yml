@@ -1,0 +1,30 @@
+name: Try built boot
+on:
+  push:
+    branches: ['try/built-home']
+permissions:
+  contents: read
+concurrency:
+  group: try-built-home
+  cancel-in-progress: true
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - run: |
+          npm install --no-save --no-audit --no-fund --prefix tools playwright@1.62.1
+          node tools/node_modules/playwright/cli.js install --with-deps chromium webkit
+      - run: node tools/built_boot_check.js --shots=shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
+          retention-days: 3
