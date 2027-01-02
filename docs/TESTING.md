@@ -21,7 +21,7 @@ random, seeded, realistic trouble at the real app.
    tree (1/8 .. 8/8)      gates.js --shard=i/8 --mutants: the WHOLE tree tier, browser gates included, on Linux
      └► tree-complete     tools/shard.js --complete: every leg passed, every shard's results file is
                           there, and the union is exactly gates.js --list with the same flags (20 gates at least)
-   emulator (1/6 .. 6/6)  gates.js --emulator-only --shard=i/6 --mutants, one VM each (Java 21, firebase-tools,
+   emulator (1/8 .. 8/8)  gates.js --emulator-only --shard=i/8 --mutants, one VM each (Java 21, firebase-tools,
      │                    Chrome); the legs are the `emulator-shard` job
      └► emulator          the same proof for the emulator tier: the REQUIRED `emulator` check is this aggregator
    seo-guard, teach-guard
@@ -43,7 +43,7 @@ random, seeded, realistic trouble at the real app.
 |---|---|
 | `node tools/gates.js` | the tree tier: every gate that can judge this checkout (it serves THIS tree on its own port) |
 | `node tools/gates.js --emulator` | the tree tier, then every Firestore emulator suite |
-| `node tools/gates.js --emulator-only` | only the emulator suites (what CI's `emulator-shard` legs run, 6 ways; `emulator` aggregates them) |
+| `node tools/gates.js --emulator-only` | only the emulator suites (what CI's `emulator-shard` legs run, 8 ways; `emulator` aggregates them) |
 | `node tools/gates.js --live` | also production; a production FAIL fails the run (GATES: FAIL (production only)) |
 | `--only=a,b` | only gates whose name contains `a` or `b`, in BOTH tiers (`--emulator --only=household-guard`) |
 | `--no-browser` | drop the tree gates that need Chrome (CI's `gates-part` legs, 3 ways; `gates` aggregates them) |
@@ -93,7 +93,7 @@ the full suite, the train's push ran `--no-browser` again, and the push to `main
 - **The browser tier runs on CI, not yet as a required check** (test-speed plan items 4-7, 28 Nov 2026).
   The `tree` matrix runs the whole tree tier in 8 shards on Linux (`CHROME_PATH=/usr/bin/google-chrome`,
   `TZ=Asia/Dubai`, puppeteer-core@25.2.1, a `~/Downloads` so the downloads guard is on), and the emulator
-  tier runs in 6 (`emulator-shard`; 4 until Dec 2026, when PR #92's suites filled them to GitHub's 45 minutes;
+  tier runs in 8 (`emulator-shard`; 6 until 2 Jan 2027, when leg 4 of 6 took 58.8 of its 60 minutes on PR #166; 4 until Dec 2026, when PR #92's suites filled them to GitHub's 45 minutes;
   the plan for 4, 5 and 6 is in the comment above that job in gates.yml). Neither matrix is what protection
   requires: `emulator` (the shard aggregator) is, and `tree-complete` is to be, because a leg that is skipped,
   cancelled or refused never fails by itself. Each aggregator runs `always()`, reads the matrix result, demands
