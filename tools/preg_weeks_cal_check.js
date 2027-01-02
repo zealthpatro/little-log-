@@ -508,14 +508,18 @@ const seed = (p) => ({
     await load(seed(preg({ dueDate: null, lmp: lmpFor(24) })));
     const r = await page.evaluate(() => ({
       wk: pregWeek(), ahead: pregWeeksAhead(), start: pregWeekStart(25),
+      // Read the week itself either side of that start (29 Dec 2026: the week now turns at local midnight).
+      turn: (() => { const s = pregWeekStart(25), real = Date.now; try { Date.now = () => s - 1; const b = pregWeek(); Date.now = () => s; return { before: b, at: pregWeek(), hour: new Date(s).getHours() }; } finally { Date.now = real; } })(),
       ics: pregWeeksIcsText(pregWeeksAhead(), 1),
     }));
     ok('the week comes out of her last period', r.wk === 24, r.wk);
     ok('and she is offered her weeks exactly as if she had given a due date',
       /Put my weeks in my calendar/.test((await calRow()) || ''), await calRow());
     ok('with every remaining week in it, not an empty file', r.ahead.length === 17 && r.ahead[0] === 25 && r.ahead[16] === 41, r.ahead);
-    ok('week 25 begins where pregWeek() itself will turn it, to the second',
-      r.start !== null && Math.abs(r.start - (lmpFor(24) + 25 * WEEK)) < 1000, { got: r.start, want: lmpFor(24) + 25 * WEEK });
+    ok('week 25 begins where pregWeek() itself turns it: 24 the millisecond before, 25 at it, at her local midnight',
+      r.start !== null && r.turn.before === 24 && r.turn.at === 25 && r.turn.hour === 0, { start: r.start, turn: r.turn });
+    ok('and that midnight is the day her last period plus 25 weeks falls on',
+      r.start !== null && new Date(r.start).toDateString() === new Date(lmpFor(24) + 25 * WEEK).toDateString(), { got: r.start, want: lmpFor(24) + 25 * WEEK });
     const pad = (n) => String(n).padStart(2, '0');
     const dayOf = (ms) => { const d = new Date(ms); return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()); };
     const starts = (r.ics.match(/DTSTART;VALUE=DATE:(\d{8})/g) || []).map((s) => s.slice(-8));

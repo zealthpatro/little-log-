@@ -2090,6 +2090,19 @@
      answer for the account before is not used, and that boot stops (the new account has its own). */
   function sameAccount(user) { return !!(auth.currentUser && user && auth.currentUser.uid === user.uid); }
 
+  /* Whether she has closed the word about our terms (app/index.html termsNote), from the boot's read of her users
+     doc. The app shows it only on the server's answer, never on this phone's copy alone. */
+  function tellTerms(user, s) {
+    try {
+      if (window.cubbyTermsSeen) window.cubbyTermsSeen(user.uid, (s.exists && s.data().termsSeen) || '', !(s.metadata && s.metadata.fromCache));
+    } catch (e) {}
+  }
+  // update, never set: a doc that has gone (a deleted account) is not made again by it.
+  window.LL.saveTermsSeen = function (uid, edition) {
+    var u = auth.currentUser; if (!u || u.uid !== uid) return;
+    db.collection('users').doc(u.uid).update({ termsSeen: edition }).catch(function (e) { console.warn('terms seen', e && e.code); });
+  };
+
   /* Her users doc, from this phone's copy when it has her family in it, so the household can start
      without waiting on the network: on a slow connection the server read alone was 1.2 s of a 2.45 s
      chain before anything was subscribed, and it had no timeout. The server's copy is read alongside.
@@ -2108,6 +2121,7 @@
       if (stableStringify([d.pregnancyArchive || [], d.pregnancyArchiveGone || []]) !== stableStringify([c.pregnancyArchive || [], c.pregnancyArchiveGone || []])) applyPregArchive(user.uid, d);
       // The server's reminder answer too (a device choice still wins; cubbyAdoptRemindPrefs is idempotent).
       try { if (window.cubbyAdoptRemindPrefs) window.cubbyAdoptRemindPrefs(d.push || null); } catch (e) {}
+      tellTerms(user, fresh);
       /* The server names another family, or none at all (her pointer was cleared when she lost access,
          or the doc is gone): the copy booted a family that is no longer hers, so open again on the
          server's answer. Once a session per answer, so a stale copy can never loop. */
@@ -2170,6 +2184,7 @@
     // Feed, pump and visit reminders are chosen per account: a device that has not chosen takes the
     // account's answer from this same read (app/index.html cubbyAdoptRemindPrefs).
     try { if (snap.exists && window.cubbyAdoptRemindPrefs) window.cubbyAdoptRemindPrefs(snap.data().push || null); } catch (e) {}
+    tellTerms(user, snap);
     if (snap.exists && snap.data().householdId) {
       var curHid = snap.data().householdId;
       settlePending(user, pending, curHid);
@@ -7257,6 +7272,9 @@
         if (navigator.share) { navigator.share({ title: subject, text: bodyTxt }).catch(function () {}); return; }
         window.location.href = mailto;
       };
+      // The form above clears, and on a phone this button is below the fold: it read as "nothing happened"
+      // (customer test, 29 Dec 2026). Bring the answer to her.
+      try { (eb || msg).scrollIntoView({ block: 'center' }); } catch (e) {}
       btn.textContent = 'Create invite'; btn.disabled = false;
       document.getElementById('llInvName').value = ''; document.getElementById('llInvEmail').value = '';
     }

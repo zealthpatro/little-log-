@@ -102,7 +102,7 @@ and runs a diff-based sync engine. The app code still just mutates `state` and c
 | `firestore.rules` | Security rules: members-only access, owner vs caregiver, invite-by-email join, `households/{hid}.pro` writable only by the billing Worker, per-`notes` read-by-audience/author-only-edit, and owner-owned `pregnancy`/`mhealth` (read by owner + `sharedWith`, write owner-only). Published in the Firebase console (2026-06-14). |
 | `worker.js` | Cloudflare edge worker (`wrangler.toml` `main`): reverse-proxies `/__/*` to `little-log-a9caa.firebaseapp.com` for same-domain sign-in (`authDomain` = `little-cubby.com`); all other paths fall through to static assets via the `ASSETS` binding. Also serves `POST /api/send-signin-link`, rate-limited per IP (5 requests per 60s via the `SIGNIN_RATE_LIMITER` binding) right after the same-origin check, returning 429 + `Retry-After` over budget and failing open if the binding is missing. |
 | `workers/pro-billing/` | Standalone Lemon Squeezy billing Worker (`worker-lemonsqueezy.js` + `wrangler.toml` + `README.md`; the legacy Stripe `worker.js` is kept as an alternate): `/checkout`, `/webhook`, `/portal`; verifies Lemon Squeezy webhook signatures and writes the `households/{hid}.pro` entitlement. Built; deploy + secrets pending (see §9 and its `README.md`). |
-| `wrangler.toml` | Cloudflare deploy config: `main = "worker.js"` (edge auth proxy) + `[assets] directory="./"` (static site) + `[[unsafe.bindings]] SIGNIN_RATE_LIMITER` (per-IP magic-link rate limit). |
+| `wrangler.toml` | Cloudflare deploy config: `main = "worker.js"` (edge auth proxy) + `[build]` + `[assets] directory="./.site-build"` (static site, built by `tools/build_site.js`) + `[[unsafe.bindings]] SIGNIN_RATE_LIMITER` (per-IP magic-link rate limit). |
 | `.assetsignore` | Keeps `tools/`, docs, drafts, node_modules and the service-account key out of the deploy. |
 | `.gitignore` | Ignores `tools/serviceAccountKey.json`, node_modules, logs, `.DS_Store`. |
 | `_headers` | Cloudflare header hints (CSP/security; keeps sw/manifest uncached). |
@@ -262,11 +262,12 @@ git add -A && git commit -m "..." && git push
 
 ### Deploy (manual, if ever needed)
 ```bash
-npx wrangler deploy        # uses wrangler.toml (main = "worker.js" + [assets] directory="./")
+npx wrangler deploy        # uses wrangler.toml (main = "worker.js" + [assets] directory="./.site-build")
 ```
-This uploads the FOLDER, not the git tree, so gitignored files (credentials/, art-src/ keys) go too
-unless `.assetsignore` names them. Run `node tools/deploy_exclusion_check.js` first: it fails on any
-key-shaped file `.assetsignore` does not cover.
+Wrangler runs `node tools/build_site.js` first and uploads what it makes: tracked files, less what
+`.assetsignore` names, with our comments taken out. Untracked and gitignored files never go. Run
+`node tools/deploy_exclusion_check.js` first all the same: it fails on any key-shaped file
+`.assetsignore` does not cover.
 
 ### Required when the live domain changes
 Add the domain under **Firebase Console → Authentication → Settings → Authorized domains**

@@ -135,6 +135,22 @@ async function outside(req) {
     };
     const lines = () => logs.map((l) => String(l.message || ''));
 
+    /* The body cap in fetch() rebuilds the request it has read. A Request cannot be built with a GET and a body,
+       and only a real socket carries one, so this is asked over HTTP and not with dispatchFetch. */
+    console.log('\n0. a GET that carries a body is answered, not thrown at');
+    const at = await mf.ready;
+    const raw = (method, p, body, claim) => new Promise((res, rej) => {
+      const q = require('http').request({ host: '127.0.0.1', port: at.port, method, path: p, headers: { host: 'little-cubby.com', origin: HOST, 'content-type': 'application/json', 'content-length': claim || Buffer.byteLength(body) } }, (r) => {
+        let t = ''; r.on('data', (c) => { t += c; }); r.on('end', () => res({ status: r.statusCode, text: t.slice(0, 200) }));
+      }); q.on('error', rej); q.end(body);
+    });
+    const g = await raw('GET', '/api/health', 'hello');
+    ok('GET /api/health with Content-Length 5 is 200 and says ok', g.status === 200 && /"ok":true/.test(g.text), g);
+    const hd = await raw('HEAD', '/api/health', 'hello');
+    ok('and HEAD does not throw either', hd.status < 500, hd);
+    const big = await raw('POST', '/api/signin-code', JSON.stringify({ x: 'y'.repeat(17 * 1024) }));
+    ok('the companion: a 17 KB POST over the same socket is still 413', big.status === 413 && /too_large/.test(big.text), big);
+
     console.log('\n1. a send answers a sendRef, and workerd\'s console holds one line with Resend\'s id and no address');
     const addr = 'zz.tester+k1@' + GMAIL;
     const l0 = logs.length;
