@@ -52,6 +52,12 @@ if (!process.env.LIST_INNER) {
 }
 
 let pass = 0, fail = 0, inCopy = false, red = [];
+// Lines that are not the app speaking. Chrome's own "preloaded ... but not used within a few seconds" note is one: this page
+// holds every request through puppeteer's interception, and there a font preload the page names after its splash is
+// fetched apart from the CSS's own request and then reported unused (without interception, Chrome pairs them and says
+// nothing). Only that one sentence, about a font file, is set aside, by its text; anything else the app says still turns the row red.
+const PRELOAD_NOTE = /^The resource \S+\/fonts\/\S+\.woff2 was preloaded using link preload but not used within a few seconds from the window's load event/;
+const notTheApps = (t) => /@firebase|Failed to load resource|net::|WebChannel/.test(t) || PRELOAD_NOTE.test(t);
 const ok = (n, c, extra) => {
   const at = inCopy ? '     |  ' : '  ';
   if (c) { pass++; if (!inCopy) console.log(at + 'ok   ' + n); return; }
@@ -85,6 +91,8 @@ const ONLY = (process.env.LIST_ONLY || '').split(',').filter(Boolean);
   const claims = (src, fn) => { const to = '    } catch (e) {}\n  };\n\n  function artImg('; if (src.split(to).length !== 2) throw new Error('without throwing: the end of cubbyClaimAvatar is not found once'); return src.replace(to, () => '    } catch (e) {}\n    claimBabies();\n  };\n' + fn + '\n  function artImg('); };
   const OLDER = claims(between(EXTRAS, '  function hasBear(b) {', '  window.cubbyClaimAvatar = ', ''), CLAIM).replace('window.cubbyKeepBears(); ', '');
   const served = (f) => fetch(`http://localhost:${WEB_PORT}/app/${f}`).then((r) => r.text()).catch(() => '');
+  const NOTE = "The resource http://localhost:1/app/fonts/fraunces-400-latin.woff2 was preloaded using link preload but not used within a few seconds from the window's load event. Please make sure it has an appropriate `as` value and it is preloaded intentionally.";
+  ok('(the console filter sets aside Chrome\'s font-preload note, and nothing else the app says)', notTheApps(NOTE) && !notTheApps(NOTE.replace('fonts/fraunces-400-latin.woff2', 'store-firebase.js')) && !notTheApps('Uncaught TypeError: x is not defined') && !notTheApps('cubby: could not save the child'));
   ok('(the static server serves THIS checkout)', !!(await until(async () => (await served('store-firebase.js')) === STORE && (await served('')) === PAGE, 10000)));
   const puppeteer = require(path.join(ROOT, 'tools', 'node_modules', 'puppeteer-core'));
   const dl = require(path.join(ROOT, 'tools', 'gate_downloads.js'));
@@ -98,7 +106,7 @@ const ONLY = (process.env.LIST_ONLY || '').split(',').filter(Boolean);
       ctx = ctx || await browser.createBrowserContext({ downloadBehavior: dl.downloadBehavior() });
       const P = await ctx.newPage(); P.__down = false; P.__hold = false; P.__held = []; P.__holdAsk = false; P.__asks = 0; P.__said = []; P.__sdk = []; P.__wire = []; P.__errs = [];
       // What the app says in the console; Firestore's own lines about a lost connection are not the app's.
-      P.on('console', (m) => { if (/^(warn|error)/.test(m.type())) (/@firebase|Failed to load resource|net::|WebChannel/.test(m.text()) ? P.__sdk : P.__said).push(m.text().slice(0, 160)); });
+      P.on('console', (m) => { if (/^(warn|error)/.test(m.type())) (notTheApps(m.text()) ? P.__sdk : P.__said).push(m.text().slice(0, 160)); });
       P.on('pageerror', (e) => P.__errs.push(String(e.message).slice(0, 200)));
       await P.setRequestInterception(true);
       await P.setBypassServiceWorker(true); // or a second open is answered from the app's own cache
