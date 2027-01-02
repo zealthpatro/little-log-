@@ -642,9 +642,10 @@ const bend = (how) => {
     }
     if (want('AGAIN')) {
       console.log('\nAGAIN. a start the server refused'); const F = await family('AGAIN'), A = await open(F, 'mia'); ok('(AGAIN: her phone opens)', A.__ok && !!(await ready(A)));
-      await A.evaluate(() => { const P = window.firebase.firestore.DocumentReference.prototype, set = P.set, done = {}; window.__refused = 0; P.set = function (...a) { if (/\/(pregnancy|mhealth)\//.test(this.path) && !done[this.path]) { done[this.path] = 1; window.__refused++; return Promise.reject(Object.assign(new Error('refused'), { code: 'permission-denied' })); } return set.apply(this, a); }; });
-      await A.evaluate(() => { try { closeSheet(); } catch (e) {} openExpectingSetup('weeks'); document.getElementById('pgWeeks').value = '20'; document.querySelector('#sheet button[onclick="savePregnancy()"]').click(); }); await sleep(2000);
-      ok('(AGAIN: every part was refused once, and none is there)', (await A.evaluate(() => window.__refused)) === HERS.length && !(await there(F)).length, { refused: await A.evaluate(() => window.__refused), there: await there(F) });
+      await A.evaluate(() => { const P = window.firebase.firestore.DocumentReference.prototype, set = P.set, said = {}; window.__no = 1; window.__refused = () => Object.keys(said).length; P.set = function (...a) { if (window.__no && /\/(pregnancy|mhealth)\//.test(this.path)) { said[this.path] = 1; return Promise.reject(Object.assign(new Error('refused'), { code: 'permission-denied' })); } return set.apply(this, a); }; });
+      await A.evaluate(() => { try { closeSheet(); } catch (e) {} openExpectingSetup('weeks'); document.getElementById('pgWeeks').value = '20'; document.querySelector('#sheet button[onclick="savePregnancy()"]').click(); });
+      // However often the app sends it meanwhile, it is refused until every part has been.
+      ok('(AGAIN: every part was refused, and none is there)', !!(await until(() => A.evaluate((n) => window.__refused() === n, HERS.length), 20000)) && !(await there(F)).length, { refused: await A.evaluate(() => window.__refused()), there: await there(F) }); await sleep(500); await A.evaluate(() => { window.__no = 0; });
       await log(A, 'next'); ok('AGAIN it goes out whole with her next entry', !!(await until(async () => (await has(F, 'next')).length === HERS.length, 15000)), await there(F)); ok('AGAIN and it is shared with nobody', !(await listed(F)).length, await listed(F)); await bye(A);
     }
   };
