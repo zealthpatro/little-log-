@@ -80,13 +80,14 @@ function selfTest() {
   ok(!!r.error, 'no iOS runtime at all is an error, not a pick', r);
   ok(format({ action: 'create', type: 'T', runtimeId: 'R', runtime: 'iOS 27.0' }) === 'create T R iOS 27.0', 'the line the shell reads');
 
-  const sh = fs.readFileSync(path.join(__dirname, 'ios_launch_smoke.sh'), 'utf8');
+  const sh = fs.readFileSync(path.join(__dirname, 'ios_launch_smoke.sh'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, 'ios_launch_smoke_loop.sh'), 'utf8'); /* the pass is in the sourced loop file */
   ok(/node "\$ROOT\/tools\/ios_sim_pick\.js"/.test(sh), 'tools/ios_launch_smoke.sh asks this picker');
   ok(!/def ver\(k\)/.test(sh), 'and no longer carries its own picker');
   ok(/simctl create/.test(sh), 'it creates the iPhone when the newest runtime has none');
   ok(/launch_smoke_record\.js" record/.test(sh), 'a pass is recorded against the tree it built (the pre-push launch gate reads it)');
   /* The record asks the simulator that the app is RUNNING, so it must come before the smoke stops it. */
-  const pass = sh.slice(sh.indexOf('if [ -n "$PID" ] && [ -z "$CRASH" ]'), sh.indexOf('exit 0', sh.indexOf('if [ -n "$PID" ] && [ -z "$CRASH" ]')));
+  const PASS_AT = 'if [ -z "$DEAD" ] && [ -z "$CRASH" ]';
+  const pass = sh.slice(sh.indexOf(PASS_AT), sh.indexOf('exit 0', sh.indexOf(PASS_AT)));
   ok(pass.indexOf('launch_smoke_record.js" record --udid="$UDID"') > -1 && pass.indexOf('launch_smoke_record.js" record') < pass.indexOf('simctl terminate'),
     'the pass is recorded while the launch is still up, on the simulator it ran on (record before terminate)', pass);
   console.log(fails ? 'IOS-SIM-PICK: FAIL (' + fails + ')' : 'IOS-SIM-PICK: PASS');

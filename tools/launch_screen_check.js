@@ -155,12 +155,12 @@ function smokeProblems(text) {
 
 function main() {
   console.log('launch screen: the simulator smoke signs what it installs');
-  const smokeText = fs.readFileSync(path.join(ROOT, SMOKE_REL), 'utf8');
+  const smokeText = fs.readFileSync(path.join(ROOT, SMOKE_REL), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'tools/ios_launch_smoke_loop.sh'), 'utf8'); /* the launches are in the sourced loop file */
   const realSmoke = smokeProblems(smokeText);
   ok(realSmoke.length === 0, SMOKE_REL + ' signs the bundle before it installs it', realSmoke.join(' | '));
   const noSign = smokeProblems(smokeText.replace(/^codesign -s - --force --deep "\$APP".*$/m, 'true'));
   ok(has(noSign, 'does not ad-hoc sign'), 'plant: a smoke with the signing line gone is refused', noSign.join(' | ') || 'nothing flagged');
-  const lateSign = smokeProblems(smokeText.replace(/^(codesign -s - --force --deep "\$APP".*)$/m, 'true').replace(/^(xcrun simctl launch .*)$/m, '$1\ncodesign -s - --force --deep "$APP"'));
+  const lateSign = smokeProblems(smokeText.replace(/^(codesign -s - --force --deep "\$APP".*)$/m, 'true').replace(/^(\s*xcrun simctl launch .*)$/m, '$1\ncodesign -s - --force --deep "$APP"'));
   ok(has(lateSign, 'does not ad-hoc sign') || has(lateSign, 'only after'), 'plant: a smoke that signs after launching is refused', lateSign.join(' | ') || 'nothing flagged');
 
   console.log('launch screen: the tree gen_splash.py builds');

@@ -28,6 +28,8 @@ const ALLOWED = [
   'firebaseapp.com', 'googleapis.com', 'gstatic.com', 'firebaseio.com',
   'firebasestorage.app', 'accounts.google.com', 'appleid.apple.com', 'appleid.cdn-apple.com',
 ];
+// Google's font hosts sit under two of those names and the product needs neither: our fonts are our own.
+const REFUSED = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 // Surfaces a real person reaches, one of each kind.
 const PAGES = ['/', '/privacy/', '/faq/', '/articles/cubby-privacy/', '/app/', '/g/testcode'];
 
@@ -52,6 +54,7 @@ const ck = (ok, what, d) => { ok ? (passes++, console.log('  ok   ' + what)) : (
   const third = (u) => {
     let host; try { host = new URL(u).hostname; } catch (e) { return null; }
     if (host === new URL(BASE).hostname || host === 'localhost') return null;
+    if (REFUSED.includes(host)) return host;
     if (ALLOWED.some(a => host === a || host.endsWith('.' + a))) return null;
     return host;
   };

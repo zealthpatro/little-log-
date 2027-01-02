@@ -552,4 +552,4 @@ if (require.main === module) {
     process.exit(code ? 1 : 0);
   })();
 }
-module.exports = { checkOnce, judge, classify, print, repoCache, assetsOf, ENGINES };
+module.exports = { checkOnce, judge, classify, print, repoCache, assetsOf, ENGINES, loadPlaywright, LISTEN, SIGNIN_TEXT, IPHONE_UA, TYPES, INSTALL };
